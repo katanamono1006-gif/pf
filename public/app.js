@@ -1304,7 +1304,7 @@ function openSettings(acc) {
   document.getElementById('set_email').value = acc ? (acc.email || '') : '';
   document.getElementById('set_planLabel').value = acc ? (acc.rawPlanLabel || '') : '';
   document.getElementById('set_color').value = acc ? (acc.color || '#0a84ff') : '#af52de';
-  document.getElementById('set_cwd').value = acc ? (acc.cwd || '') : 'D:\\project_tku';
+  document.getElementById('set_cwd').value = acc ? (acc.cwd || '') : '';
   document.getElementById('set_mode').value = acc ? (acc.mode || 'demo') : 'demo';
   document.getElementById('set_command').value = acc ? (acc.command || 'agy') : 'wsl';
   document.getElementById('set_baseArgs').value = acc ? (acc.baseArgs || []).join(' ') : '-d Ubuntu -- agy';
@@ -2337,3 +2337,9 @@ if (artifactsModal) artifactsModal.onclick = (e) => { if (e.target === artifacts
 renderQuickBar();
 
 init();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

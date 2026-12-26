@@ -104,6 +104,7 @@ function saveSessionsSoon() {
         conversationId: t.conversationId || '',
         pinned: Boolean(t.pinned),
         updatedAt: t.updatedAt || '',
+        lastTotalTokens: Number(t.lastTotalTokens) || 0,
         messages: (t.messages || []).slice(-100),
       })),
     };
@@ -740,6 +741,19 @@ function runCliReply(account, session, thread, text) {
   let stdoutBuffer = '';
   let stderrBuffer = '';
   let finishedByResult = false;
+  const turnPrevTotalTokens = Number(thread.lastTotalTokens) || 0;
+  function formatTokenMeta(totalRaw) {
+    const total = Number(totalRaw) || 0;
+    if (total <= 0) return '';
+    const delta = turnPrevTotalTokens > 0 && total >= turnPrevTotalTokens
+      ? total - turnPrevTotalTokens
+      : 0;
+    thread.lastTotalTokens = total;
+    if (delta > 0) {
+      return ` · +${delta.toLocaleString()} 토큰 (누적 ${total.toLocaleString()})`;
+    }
+    return ` · 누적 ${total.toLocaleString()} 토큰`;
+  }
 
   function handleJsonLine(line) {
     const trimmed = line.trim();
@@ -779,7 +793,7 @@ function runCliReply(account, session, thread, text) {
             ? `${Math.floor(turnSec / 60)}분 ${Math.round(turnSec % 60)}초`
             : `${turnSec.toFixed(1)}초`;
           if (su.usage && su.usage.total_tokens) {
-            botMsg.meta += ` · 누적 ${su.usage.total_tokens.toLocaleString()} 토큰`;
+            botMsg.meta += formatTokenMeta(su.usage.total_tokens);
           }
         }
       } else if (su.step_type && su.step_type !== 'user_input') {
@@ -847,7 +861,7 @@ function runCliReply(account, session, thread, text) {
         : `${turnSec.toFixed(1)}초`;
       botMsg.meta = secText;
       if (evt.result.usage && evt.result.usage.total_tokens) {
-        botMsg.meta += ` · 누적 ${evt.result.usage.total_tokens.toLocaleString()} 토큰`;
+        botMsg.meta += formatTokenMeta(evt.result.usage.total_tokens);
       }
       const isOk = evt.result.status === 'SUCCESS';
       session.lastStatus = isOk ? 'done' : 'error';
@@ -938,8 +952,15 @@ function serveStatic(reqPath, res) {
     '.css': 'text/css; charset=utf-8',
     '.js': 'application/javascript; charset=utf-8',
     '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.webp': 'image/webp',
   };
-  res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream' });
+  const headers = { 'Content-Type': types[ext] || 'application/octet-stream' };
+  if (safePath === 'sw.js' || safePath === 'index.html' || safePath === 'manifest.json') {
+    headers['Cache-Control'] = 'no-cache';
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(fullPath).pipe(res);
 }
 
@@ -1062,7 +1083,7 @@ const server = http.createServer(async (req, res) => {
           mode: body.mode === 'cli' ? 'cli' : 'demo',
           command: String(body.command || 'wsl').trim() || 'agy',
           baseArgs,
-          cwd: String(body.cwd || 'D:\\project_tku').trim(),
+          cwd: String(body.cwd || '').trim(),
           defaultModel: '',
           defaultEffort: '',
           skipPermissions: body.skipPermissions !== false,
