@@ -795,17 +795,19 @@ function runCliReply(account, session, thread, text) {
         }
 
         if (isRetry) {
-          session.statusText = detail ? `재시도 중: ${detail.slice(0, 32)}` : '모델 재시도 중...';
+          session.statusText = detail ? `재시도 중: ${detail.slice(0, 80)}` : '모델 재시도 중...';
         } else if (stState === 'RUNNING') {
           session.statusText = detail ? `${label} · ${detail.slice(0, 28)}` : `작업 중: ${label}`;
         } else if (stState === 'ERROR') {
-          session.statusText = detail ? `오류: ${detail.slice(0, 28)}` : '오류 발생';
+          session.statusText = detail ? `오류: ${detail.slice(0, 80)}` : '오류 발생';
         } else if (stState === 'DONE' && !botMsg.text) {
           session.statusText = '생각 중...';
         }
 
-        if (su.step_type === 'error_message' && detail && !isRetry) {
-          botMsg.text += (botMsg.text ? '\n' : '') + `[오류] ${detail}`;
+        const isErrorStep = su.step_type === 'error_message' || su.state === 'ERROR';
+        if (isErrorStep && detail && !isRetry) {
+          const prefix = su.step_type === 'error_message' ? '[오류]' : `[${label}]`;
+          botMsg.text += (botMsg.text ? '\n' : '') + `${prefix} ${detail}`;
         }
       }
       saveSessionsDebounced();
