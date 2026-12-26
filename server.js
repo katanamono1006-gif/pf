@@ -1806,7 +1806,7 @@ const server = http.createServer(async (req, res) => {
       if (deployJob.running) {
         return sendJson(res, 409, { error: '이미 빌드·설치가 진행 중입니다.' });
       }
-      const body = await readJsonBody(req);
+      const body = await readBody(req);
       const rawDir = String(body.projectDir || process.env.DEPLOY_PROJECT_DIR || '').trim();
       const branch = String(body.branch || 'dev').trim();
       const pkg = String(body.packageName || '').trim();

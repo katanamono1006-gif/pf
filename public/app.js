@@ -2601,9 +2601,9 @@ function startDeployPolling() {
 }
 
 if (deployBtn && deployModal) {
-  deployDirInput.value = localStorage.getItem('pf_deploy_dir') || '';
+  deployDirInput.value = localStorage.getItem('pf_deploy_dir') || 'D:\\project_tku';
   deployBranchInput.value = localStorage.getItem('pf_deploy_branch') || 'dev';
-  deployPkgInput.value = localStorage.getItem('pf_deploy_pkg') || '';
+  deployPkgInput.value = localStorage.getItem('pf_deploy_pkg') || 'com.tku.play';
 
   deployBtn.onclick = () => {
     openModal(deployModal);
