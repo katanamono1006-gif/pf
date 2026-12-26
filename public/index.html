@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070709" id="themeColorMeta" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/style.css" />
+  <title>agy 리모컨</title>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="h-row">
+        <div class="h-left">
+          <button class="btn back-btn" id="homeBtn" style="display:none;" aria-label="홈으로">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+            <span>홈</span>
+          </button>
+          <div class="title" id="headerTitle">agy 리모컨</div>
+        </div>
+        <div class="h-actions">
+          <button class="icon-btn" id="themeBtn" title="화면 테마 전환" aria-label="화면 테마 전환">
+            <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          </button>
+          <button class="icon-btn" id="notifyBtn" title="완료 알림" aria-label="완료 알림">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
+          <button class="icon-btn" id="powerBtn" title="PC 전원 &amp; WOL" aria-label="PC 전원">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          </button>
+          <button class="icon-btn" id="threadsBtn" style="display:none;" title="대화 목록" aria-label="대화 목록">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="icon-badge" id="threadsBadge">1</span>
+          </button>
+          <button class="icon-btn" id="diffBtn" style="display:none;" title="바뀐 코드 (Diff)" aria-label="변경사항">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+          </button>
+          <button class="icon-btn" id="roomSettingsBtn" style="display:none;" title="방 설정" aria-label="방 설정">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button class="btn danger" id="stopBtn" style="display:none;padding:5px 10px;font-size:12.5px;">중단</button>
+        </div>
+      </div>
+      <div class="h-tabs" id="headerTabs"></div>
+    </header>
+
+    <!-- Dashboard -->
+    <div class="dashboard" id="dashboardView">
+      <div class="dash-hero">
+        <div>
+          <h1 class="dash-title">내 방</h1>
+          <div class="dash-conn">
+            <span class="conn-dot" id="connDot"></span>
+            <span id="connStatus">실시간 연결 대기 중...</span>
+          </div>
+        </div>
+        <div class="dash-actions">
+          <button class="btn subtle" id="refreshAllUsageBtn">사용량</button>
+          <button class="btn primary" id="addRoomBtn">+ 새 방</button>
+        </div>
+      </div>
+      <div class="section-label">
+        <span>연결된 계정</span>
+        <span id="roomCountLabel">0개</span>
+      </div>
+      <div id="cardList" style="display:flex;flex-direction:column;gap:11px;"></div>
+    </div>
+
+    <!-- Room View -->
+    <div id="roomView" style="display:none;flex:1;flex-direction:column;min-height:0;">
+      <div class="room-meta">
+        <div class="select-wrap">
+          <select id="projectSelect" title="프로젝트 선택"></select>
+        </div>
+        <div class="select-wrap">
+          <select id="modelSelect" title="모델 선택"></select>
+        </div>
+        <div class="select-wrap">
+          <select id="effortSelect" title="생각 강도">
+            <option value="">강도: 기본</option>
+            <option value="none">강도: none</option>
+            <option value="low">강도: low</option>
+            <option value="medium">강도: medium</option>
+            <option value="high">강도: high</option>
+            <option value="xhigh">강도: xhigh</option>
+            <option value="max">강도: max</option>
+          </select>
+        </div>
+        <button type="button" class="pill" id="metaMoreBtn" style="cursor:pointer;">옵션 ▾</button>
+        <span class="pill" id="roomStatusPill">대기</span>
+        <span class="pill" id="usagePill" style="cursor:pointer;">사용량</span>
+      </div>
+      <div class="room-meta-extra" id="roomMetaExtra">
+        <div class="select-wrap">
+          <select id="modeSelect" title="실행 모드 (--mode)">
+            <option value="">모드: 기본</option>
+            <option value="auto">모드: auto</option>
+            <option value="accept-edits">모드: accept-edits</option>
+            <option value="plan">모드: plan</option>
+          </select>
+        </div>
+        <span class="pill" id="sandboxPill" style="cursor:pointer;" title="샌드박스 모드 (--sandbox)">샌드박스 OFF</span>
+        <span class="pill warn" id="skipPermPill" style="display:none;">자동승인 ON</span>
+      </div>
+
+      <main id="chat"></main>
+
+      <footer>
+        <div class="slash-menu" id="slashMenu"></div>
+        <div class="queue-bar" id="queueBar">
+          <span id="queueText" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">대기 중인 메시지 0개</span>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button type="button" class="btn primary" id="sendNowQueueBtn" style="padding:3.5px 10px;font-size:11.5px;">즉시 보내기</button>
+            <button type="button" class="btn danger" id="clearQueueBtn" style="padding:3.5px 9px;font-size:11.5px;">취소</button>
+          </div>
+        </div>
+        <div class="attach-bar" id="attachBar"></div>
+        <div class="quick">
+          <button data-quick="지금 상태 간단히 알려줘">상태 확인</button>
+          <button data-quick="계속 진행해줘">계속 진행</button>
+          <button data-quick="네, 그대로 진행해줘">네</button>
+          <button data-quick="아니오, 잠시 멈춰줘">아니오</button>
+        </div>
+        <div class="composer">
+          <input type="file" id="attachInput" multiple style="display:none;" accept="image/*,.txt,.md,.json,.js,.ts,.py,.log,.csv,.pdf" />
+          <button type="button" class="attach-btn" id="attachBtn" title="이미지/파일 첨부" aria-label="파일 첨부">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
+          <textarea id="input" rows="1" placeholder="메시지 또는 /명령어 입력"></textarea>
+          <button class="send-btn" id="sendBtn" aria-label="보내기" title="보내기">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Threads Modal -->
+  <div class="modal-bg" id="threadsModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>대화 목록</strong>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn soft" id="newThreadBtn">+ 새 대화</button>
+          <button class="btn" id="closeThreadsBtn">완료</button>
+        </div>
+      </div>
+      <div class="modal-body" id="threadsBody"></div>
+    </div>
+  </div>
+
+  <!-- Room Settings Modal -->
+  <div class="modal-bg" id="settingsModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="settingsTitle">방 설정</strong>
+        <button class="btn" id="closeSettingsBtn">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <div class="field">
+            <label>방 이름</label>
+            <input type="text" id="set_name" placeholder="예: 방 3 · 서브 계정" />
+          </div>
+          <div class="field">
+            <label>계정 이메일 (표시용)</label>
+            <input type="text" id="set_email" placeholder="예: user@gmail.com" />
+          </div>
+          <div class="field-row">
+            <div class="field" style="flex:1;margin-bottom:0;">
+              <label>요금제 라벨 (비워두면 자동 감지)</label>
+              <input type="text" id="set_planLabel" placeholder="예: Pro / Free" />
+            </div>
+            <div class="field" style="width:74px;margin-bottom:0;">
+              <label>색상</label>
+              <input type="color" id="set_color" style="height:40px;width:100%;border-radius:10px;border:0.5px solid var(--border);background:var(--panel-2);padding:2px;" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="field">
+            <label>작업 폴더 (cwd)</label>
+            <div id="set_projPresets" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;"></div>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="set_cwd" placeholder="D:\project_tku" style="flex:1;" />
+              <button type="button" class="btn soft" id="addProjPresetBtn">+ 등록</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field" style="width:140px;margin-bottom:0;">
+              <label>연결 모드</label>
+              <select id="set_mode">
+                <option value="cli">실제 연결 (cli)</option>
+                <option value="demo">체험 모드 (demo)</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1;margin-bottom:0;">
+              <label>실행 명령어</label>
+              <input type="text" id="set_command" placeholder="agy 또는 wsl" />
+            </div>
+          </div>
+          <div class="field" style="margin-top:12px;">
+            <label>추가 인자 (공백 구분, 예: -d Ubuntu -- agy)</label>
+            <input type="text" id="set_baseArgs" placeholder="-d Ubuntu -- agy" />
+          </div>
+        </div>
+
+        <div class="switch-row">
+          <div>
+            <div style="font-size:14px;font-weight:600;">자동 승인</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">확인 질문 없이 명령과 파일 수정을 바로 실행</div>
+          </div>
+          <label class="ios-switch">
+            <input type="checkbox" id="set_skipPerm" />
+            <span class="ios-slider"></span>
+          </label>
+        </div>
+
+        <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;">
+          <button class="btn danger" id="deleteRoomBtn" style="display:none;padding:10px 16px;">방 삭제</button>
+          <button class="btn primary" id="saveSettingsBtn" style="margin-left:auto;padding:10px 22px;font-size:15px;">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Power / WOL Modal -->
+  <div class="modal-bg" id="powerModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>PC 전원 &amp; WOL</strong>
+        <button class="btn" id="closePowerBtn">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div id="powerInfoBox">불러오는 중...</div>
+        <div class="power-grid">
+          <button class="btn soft" id="powerRestartBtn">서버 재시작</button>
+          <button class="btn subtle" id="powerResetStuckBtn">상태 초기화</button>
+          <button class="btn subtle" id="copyMacBtn">MAC 주소 복사</button>
+          <button class="btn subtle" id="powerReloadUiBtn">화면 새로고침</button>
+          <button class="btn subtle" id="powerSleepBtn">절전 모드</button>
+          <button class="btn danger" id="powerShutdownBtn">10초 후 PC 끄기</button>
+        </div>
+        <button class="btn subtle" id="powerCancelBtn" style="width:100%;justify-content:center;padding:10px;border-radius:14px;margin-bottom:14px;">종료 예약 취소</button>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.6;">
+          • <b>PC 켜기(WOL):</b> 같은 와이파이의 WOL 앱에 MAC 주소를 등록하면 꺼진 PC를 켤 수 있습니다.<br>
+          • <b>자동 실행:</b> 윈도우 로그인 시 <code>start.bat</code>이 자동으로 켜집니다.<br>
+          • <b>대화 저장:</b> 서버를 재시작해도 기록과 대기열은 <code>data/sessions.json</code>에 남습니다.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Diff Modal -->
+  <div class="modal-bg" id="diffModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>바뀐 코드 (Git Diff)</strong>
+        <button class="btn" id="closeDiffBtn">닫기</button>
+      </div>
+      <div class="modal-body mono" id="diffBody">불러오는 중...</div>
+    </div>
+  </div>
+
+  <!-- Rich Dynamic Island Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span class="toast-dot" id="toastDot"></span>
+    <div class="toast-text">
+      <div class="toast-title" id="toastTitle"></div>
+      <div class="toast-body" id="toastBody"></div>
+    </div>
+  </div>
+
+  <div class="pin-overlay" id="pinOverlay">
+    <div class="pin-box">
+      <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em;">잠금 해제</div>
+      <div style="font-size:13px;color:var(--muted);margin-top:5px;">config.json에 설정한 PIN 입력</div>
+      <input type="password" id="pinInput" placeholder="••••" inputmode="numeric" />
+      <button class="send-btn wide" style="width:100%;" id="pinSaveBtn">접속</button>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
