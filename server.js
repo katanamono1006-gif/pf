@@ -771,10 +771,15 @@ function runCliReply(account, session, thread, text) {
         if (typeof su.text_delta === 'string') {
           botMsg.text += su.text_delta;
         }
-        if (su.state === 'DONE' && su.duration_seconds) {
-          botMsg.meta = `${Number(su.duration_seconds).toFixed(1)}초`;
+        if (su.state === 'DONE') {
+          const turnSec = session.startedAt
+            ? Math.max(0.1, (Date.now() - session.startedAt) / 1000)
+            : Number(su.duration_seconds || 0);
+          botMsg.meta = turnSec >= 60
+            ? `${Math.floor(turnSec / 60)}분 ${Math.round(turnSec % 60)}초`
+            : `${turnSec.toFixed(1)}초`;
           if (su.usage && su.usage.total_tokens) {
-            botMsg.meta += ` · ${su.usage.total_tokens.toLocaleString()} 토큰`;
+            botMsg.meta += ` · 누적 ${su.usage.total_tokens.toLocaleString()} 토큰`;
           }
         }
       } else if (su.step_type && su.step_type !== 'user_input') {
@@ -834,11 +839,15 @@ function runCliReply(account, session, thread, text) {
       if (!botMsg.text.trim() && evt.result.response) {
         botMsg.text = String(evt.result.response).trim();
       }
-      if (evt.result.duration_seconds) {
-        botMsg.meta = `${Number(evt.result.duration_seconds).toFixed(1)}초`;
-        if (evt.result.usage && evt.result.usage.total_tokens) {
-          botMsg.meta += ` · ${evt.result.usage.total_tokens.toLocaleString()} 토큰`;
-        }
+      const turnSec = session.startedAt
+        ? Math.max(0.1, (Date.now() - session.startedAt) / 1000)
+        : Number(evt.result.duration_seconds || 0);
+      const secText = turnSec >= 60
+        ? `${Math.floor(turnSec / 60)}분 ${Math.round(turnSec % 60)}초`
+        : `${turnSec.toFixed(1)}초`;
+      botMsg.meta = secText;
+      if (evt.result.usage && evt.result.usage.total_tokens) {
+        botMsg.meta += ` · 누적 ${evt.result.usage.total_tokens.toLocaleString()} 토큰`;
       }
       const isOk = evt.result.status === 'SUCCESS';
       session.lastStatus = isOk ? 'done' : 'error';

@@ -65,6 +65,7 @@ const chatSearchPrevBtn = document.getElementById('chatSearchPrevBtn');
 const chatSearchNextBtn = document.getElementById('chatSearchNextBtn');
 const chatSearchCloseBtn = document.getElementById('chatSearchCloseBtn');
 const artifactsBtn = document.getElementById('artifactsBtn');
+const verboseToggleBtn = document.getElementById('verboseToggleBtn');
 const artifactsModal = document.getElementById('artifactsModal');
 const artifactsBody = document.getElementById('artifactsBody');
 const closeArtifactsBtn = document.getElementById('closeArtifactsBtn');
@@ -932,7 +933,7 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
     head.innerHTML = `
       ${isLiveBot ? '<span class="progress-spinner"></span>' : '<span class="p-dot" style="margin-top:0;"></span>'}
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(titleTxt)}</span>
-      ${steps.length ? `<button type="button" class="p-toggle-badge${verboseSteps ? ' active' : ''}" data-ctrl-o="1" title="Ctrl+O로 전체 생각·도구 상세 토글">${verboseSteps ? '상세 ON' : 'Ctrl+O'}</button><span class="progress-chevron">▾</span>` : ''}
+      ${steps.length ? `<button type="button" class="p-toggle-badge${verboseSteps ? ' active' : ''}" data-ctrl-o="1" title="Ctrl+O로 전체 생각·도구 상세 토글">${verboseSteps ? '상세 ON' : '상세'}</button><span class="progress-chevron">▾</span>` : ''}
     `;
     if (steps.length) {
       const voBtn = head.querySelector('[data-ctrl-o]');
@@ -2059,9 +2060,13 @@ inputModalField.addEventListener('keydown', (e) => {
 
 function applyVerboseSteps() {
   if (appRoot) appRoot.classList.toggle('verbose-steps', verboseSteps);
+  if (verboseToggleBtn) {
+    verboseToggleBtn.textContent = verboseSteps ? '상세 ON' : '상세 OFF';
+    verboseToggleBtn.className = 'pill ' + (verboseSteps ? 'run' : '');
+  }
   document.querySelectorAll('[data-ctrl-o]').forEach((b) => {
     b.classList.toggle('active', verboseSteps);
-    b.textContent = verboseSteps ? '상세 ON' : 'Ctrl+O';
+    b.textContent = verboseSteps ? '상세 ON' : '상세';
   });
 }
 
@@ -2325,6 +2330,7 @@ function openArtifactsModal() {
   openModal(artifactsModal);
 }
 if (artifactsBtn) artifactsBtn.onclick = openArtifactsModal;
+if (verboseToggleBtn) verboseToggleBtn.onclick = toggleVerboseSteps;
 if (closeArtifactsBtn) closeArtifactsBtn.onclick = () => closeModal(artifactsModal);
 if (artifactsModal) artifactsModal.onclick = (e) => { if (e.target === artifactsModal) closeModal(artifactsModal); };
 
