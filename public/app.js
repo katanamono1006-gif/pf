@@ -2555,7 +2555,27 @@ function renderDeployState(job) {
   deployStatusText.textContent = labelMap[job.status] || job.status;
   deployStartBtn.disabled = !!job.running;
   deployStartBtn.textContent = job.running ? '빌드·설치 진행 중...' : 'pull → 빌드 → 설치 시작';
-  deployLogBox.textContent = (job.log || []).join('\n') || '(로그 없음)';
+  if (deployBtn) {
+    if (job.running) {
+      deployBtn.textContent = '빌드 중...';
+      deployBtn.style.borderColor = 'rgba(28, 232, 216, 0.75)';
+      deployBtn.style.color = '#1ce8d8';
+    } else if (job.status === 'success') {
+      deployBtn.textContent = '빌드·설치 ✓';
+      deployBtn.style.borderColor = '';
+      deployBtn.style.color = '';
+    } else if (job.status === 'failed') {
+      deployBtn.textContent = '빌드·설치 ✕';
+      deployBtn.style.borderColor = 'rgba(255, 69, 58, 0.75)';
+      deployBtn.style.color = '#ff6b6b';
+    } else {
+      deployBtn.textContent = '빌드·설치';
+      deployBtn.style.borderColor = '';
+      deployBtn.style.color = '';
+    }
+  }
+  const logText = (job.log || []).join('\n');
+  deployLogBox.textContent = logText || (job.running ? 'PC에서 작업을 시작하는 중...' : '(로그 없음)');
   deployLogBox.scrollTop = deployLogBox.scrollHeight;
 }
 
@@ -2608,6 +2628,8 @@ if (deployBtn && deployModal) {
     localStorage.setItem('pf_deploy_branch', branch);
     localStorage.setItem('pf_deploy_pkg', packageName);
     deployStartBtn.disabled = true;
+    deployStatusText.textContent = 'PC에 요청 보내는 중...';
+    deployLogBox.textContent = '요청 전송 중... 잠시만 기다려 줘.';
     try {
       const res = await api('/api/deploy', {
         method: 'POST',
@@ -2651,3 +2673,5 @@ if (copyDeployLogBtn && deployLogBox) {
     }
   };
 }
+
+if (deployBtn) { pollDeployOnce().then(() => { if (deployStartBtn && deployStartBtn.disabled) startDeployPolling(); }); }
