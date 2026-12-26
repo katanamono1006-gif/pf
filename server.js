@@ -811,6 +811,11 @@ function runCliReply(account, session, thread, text) {
         if (existing) {
           existing.name = label;
           existing.state = stState;
+          if (su.tool_name && !existing.toolName) existing.toolName = String(su.tool_name);
+          if (su.step_type && !existing.type) existing.type = String(su.step_type);
+          if ((stState === 'DONE' || stState === 'ERROR') && existing.startedAt && existing.durationSec == null) {
+            existing.durationSec = Number(Math.max(0.1, (Date.now() - existing.startedAt) / 1000).toFixed(1));
+          }
           if (detail) existing.detail = detail;
           if (fullDetail) {
             if (isThought && su.text_delta && typeof su.text_delta === 'string') {
@@ -820,11 +825,14 @@ function runCliReply(account, session, thread, text) {
             }
           }
         } else {
-          const item = { id: stepId, name: label, detail, state: stState };
+          const item = { id: stepId, name: label, detail, state: stState, startedAt: Date.now() };
           if (su.tool_name) item.toolName = String(su.tool_name);
           if (su.step_type) item.type = String(su.step_type);
           if (fullDetail) item.full = fullDetail;
           if (isThought) item.isThought = true;
+          if (Number(su.duration_seconds) > 0) {
+            item.durationSec = Number(Number(su.duration_seconds).toFixed(1));
+          }
           botMsg.steps.push(item);
         }
 

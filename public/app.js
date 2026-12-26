@@ -935,9 +935,13 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
       else if (sysCnt) titleTxt = `알림 ${sysCnt}개`;
       else titleTxt = `도구 ${steps.length}개 실행됨`;
     }
+    const liveTimerHtml = isLiveBot && payload.startedAt
+      ? `<span class="p-live-timer" data-started-at="${Number(payload.startedAt)}">${formatElapsedShort(Date.now() - Number(payload.startedAt))}</span>`
+      : '';
     head.innerHTML = `
       ${isLiveBot ? '<span class="progress-spinner"></span>' : '<span class="p-dot" style="margin-top:0;"></span>'}
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(titleTxt)}</span>
+      ${liveTimerHtml}
       ${steps.length ? `<button type="button" class="p-toggle-badge${verboseSteps ? ' active' : ''}" data-ctrl-o="1" title="Ctrl+O로 전체 생각·도구 상세 토글">${verboseSteps ? '상세 ON' : '상세'}</button><span class="progress-chevron">▾</span>` : ''}
     `;
     if (steps.length) {
@@ -959,7 +963,30 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
     if (steps.length) {
       const list = document.createElement('div');
       list.className = 'progress-list';
+      // Group consecutive identical steps when they carry no unique full payload
+      const groupedSteps = [];
       for (const st of steps) {
+        const key = typeof st === 'string'
+          ? `s:${st}`
+          : (!st.full && !st.detail ? `o:${st.name || ''}|${st.toolName || ''}|${st.state || ''}|${st.type || ''}` : '');
+        const prev = groupedSteps[groupedSteps.length - 1];
+        if (key && prev && prev.groupKey === key) {
+          prev.count += 1;
+          if (typeof st === 'object' && st.durationSec != null) {
+            prev.totalDur = Number(((prev.totalDur || 0) + Number(st.durationSec)).toFixed(1));
+          }
+        } else {
+          groupedSteps.push({
+            st,
+            groupKey: key,
+            count: 1,
+            totalDur: typeof st === 'object' && st.durationSec != null ? Number(st.durationSec) : null,
+          });
+        }
+      }
+
+      for (const entry of groupedSteps) {
+        const { st, count, totalDur } = entry;
         const row = document.createElement('div');
         row.className = 'progress-row';
         if (typeof st === 'string') {
@@ -972,11 +999,9 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
             search_web: ['', '웹 검색'],
           };
           const mapped = legacyMap[st];
-          if (mapped) {
-            row.innerHTML = `<span class="p-dot ${mapped[0]}"></span><span class="p-name">${escapeHtml(mapped[1])}</span>`;
-          } else {
-            row.innerHTML = `<span class="p-dot"></span><span class="p-name">${escapeHtml(st)}</span>`;
-          }
+          const labelTxt = mapped ? mapped[1] : st;
+          const dotCls = mapped ? mapped[0] : '';
+          row.innerHTML = `<span class="p-dot ${dotCls}"></span><span class="p-name-line"><span class="p-name">${escapeHtml(labelTxt)}</span>${count > 1 ? `<span class="p-count-badge">×${count}</span>` : ''}</span>`;
         } else {
           const stCls = st.state === 'RUNNING'
             ? 'running'
@@ -984,27 +1009,48 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
           const showToolTag = st.toolName && st.toolName !== st.name;
           const isNotice = st.type === 'system_message' || st.type === 'error_message' || st.name === '시스템 알림' || st.name === '오류 알림';
           const fallbackDetail = !st.detail && isNotice
-            ? 'CLI에서 별도 설명 없이 전달됨 · 눌러서/상세 ON으로 확인'
+            ? (st.full ? '눌러서 원본 JSON 확인' : '저장된 상세 내용 없음 (이전 기록 또는 CLI 미전달)')
             : '';
           const displayDetail = st.detail || fallbackDetail;
+          const durText = totalDur != null
+            ? (totalDur >= 60 ? `${Math.floor(totalDur / 60)}m ${Math.round(totalDur % 60)}s` : `${totalDur.toFixed(1)}s`)
+            : '';
           if (st.full) row.classList.add('has-full');
           row.innerHTML = `
             <span class="p-dot ${stCls}"></span>
             <div style="min-width:0;flex:1;">
-              <span class="p-name-line">
-                <span class="p-name">${escapeHtml(st.name || '')}</span>
-                ${showToolTag ? `<span class="p-tool-tag">${escapeHtml(st.toolName)}</span>` : ''}
-              </span>
+              <div class="p-top-row">
+                <span class="p-name-line">
+                  <span class="p-name">${escapeHtml(st.name || '')}</span>
+                  ${showToolTag ? `<span class="p-tool-tag">${escapeHtml(st.toolName)}</span>` : ''}
+                  ${count > 1 ? `<span class="p-count-badge">×${count}</span>` : ''}
+                </span>
+                ${durText ? `<span class="p-dur">${escapeHtml(durText)}</span>` : ''}
+              </div>
               ${displayDetail ? `<div class="p-detail${fallbackDetail ? ' muted' : ''}">${escapeHtml(displayDetail)}</div>` : ''}
-              ${st.full ? `<div class="p-full${st.isThought ? ' thought' : ''}">${escapeHtml(st.full)}</div>` : ''}
+              ${st.full ? `<div class="p-full${st.isThought ? ' thought' : ''}"><button type="button" class="p-copy-btn">복사</button>${escapeHtml(st.full)}</div>` : ''}
             </div>
           `;
           if (st.full) {
             row.title = '눌러서 상세 내용 열기/닫기';
             row.onclick = (e) => {
+              if (e.target.closest('.p-copy-btn')) return;
               e.stopPropagation();
               row.classList.toggle('open');
             };
+            const copyBtn = row.querySelector('.p-copy-btn');
+            if (copyBtn) {
+              copyBtn.onclick = async (e) => {
+                e.stopPropagation();
+                try {
+                  await navigator.clipboard.writeText(st.full);
+                  copyBtn.textContent = '복사됨';
+                  setTimeout(() => { copyBtn.textContent = '복사'; }, 1200);
+                } catch {
+                  showToast('복사 실패', '브라우저 권한을 확인해줘', 'error');
+                }
+              };
+            }
           }
         }
         list.appendChild(row);
@@ -2365,3 +2411,19 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
 }
+
+function formatElapsedShort(ms) {
+  const sec = Math.max(0, Math.floor((ms || 0) / 1000));
+  if (sec >= 60) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
+  return `${sec}s`;
+}
+
+setInterval(() => {
+  const timers = document.querySelectorAll('.p-live-timer[data-started-at]');
+  if (!timers.length) return;
+  const now = Date.now();
+  timers.forEach((el) => {
+    const started = Number(el.getAttribute('data-started-at')) || 0;
+    if (started > 0) el.textContent = formatElapsedShort(now - started);
+  });
+}, 1000);

@@ -1763,3 +1763,53 @@ textarea {
 .progress-row.open .p-full {
   display: block;
 }
+
+.p-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.p-count-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  background: rgba(120, 120, 128, 0.22);
+  border-radius: 999px;
+  padding: 0 5px;
+  line-height: 1.5;
+}
+.p-dur,
+.p-live-timer {
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.p-live-timer {
+  color: var(--accent);
+  margin-left: auto;
+  margin-right: 4px;
+}
+.p-full {
+  position: relative;
+  padding-right: 52px;
+}
+.p-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.08);
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.p-copy-btn:active {
+  background: rgba(255, 255, 255, 0.16);
+}
