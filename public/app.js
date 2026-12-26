@@ -1,0 +1,1470 @@
+let accounts = [];
+let projects = [];
+let models = [];
+let currentId = '';
+let editingRoomId = '';
+let pin = localStorage.getItem('agy_remote_pin') || '';
+let notifyEnabled = localStorage.getItem('agy_remote_notify') === '1';
+let theme = localStorage.getItem('agy_remote_theme') || 'dark';
+let serverVersion = '';
+let eventSource = null;
+let lastMacAddress = '';
+let tickTimer = null;
+let pendingAttachments = [];
+let lastRenderedKeys = [];
+let lastRenderedThreadId = '';
+
+const expandedProgressIds = new Set();
+
+const headerTitle = document.getElementById('headerTitle');
+const headerTabs = document.getElementById('headerTabs');
+const homeBtn = document.getElementById('homeBtn');
+const themeBtn = document.getElementById('themeBtn');
+const themeIcon = document.getElementById('themeIcon');
+const themeColorMeta = document.getElementById('themeColorMeta');
+const powerBtn = document.getElementById('powerBtn');
+const powerModal = document.getElementById('powerModal');
+const closePowerBtn = document.getElementById('closePowerBtn');
+const powerInfoBox = document.getElementById('powerInfoBox');
+const copyMacBtn = document.getElementById('copyMacBtn');
+const powerRestartBtn = document.getElementById('powerRestartBtn');
+const powerResetStuckBtn = document.getElementById('powerResetStuckBtn');
+const powerReloadUiBtn = document.getElementById('powerReloadUiBtn');
+const powerSleepBtn = document.getElementById('powerSleepBtn');
+const powerShutdownBtn = document.getElementById('powerShutdownBtn');
+const powerCancelBtn = document.getElementById('powerCancelBtn');
+const notifyBtn = document.getElementById('notifyBtn');
+const threadsBtn = document.getElementById('threadsBtn');
+const threadsBadge = document.getElementById('threadsBadge');
+const roomSettingsBtn = document.getElementById('roomSettingsBtn');
+const diffBtn = document.getElementById('diffBtn');
+const stopBtn = document.getElementById('stopBtn');
+const dashboardView = document.getElementById('dashboardView');
+const roomView = document.getElementById('roomView');
+const connDot = document.getElementById('connDot');
+const connStatus = document.getElementById('connStatus');
+const roomCountLabel = document.getElementById('roomCountLabel');
+const cardList = document.getElementById('cardList');
+const addRoomBtn = document.getElementById('addRoomBtn');
+const refreshAllUsageBtn = document.getElementById('refreshAllUsageBtn');
+
+const projectSelect = document.getElementById('projectSelect');
+const modelSelect = document.getElementById('modelSelect');
+const effortSelect = document.getElementById('effortSelect');
+const metaMoreBtn = document.getElementById('metaMoreBtn');
+const roomMetaExtra = document.getElementById('roomMetaExtra');
+const modeSelect = document.getElementById('modeSelect');
+const sandboxPill = document.getElementById('sandboxPill');
+const roomStatusPill = document.getElementById('roomStatusPill');
+const skipPermPill = document.getElementById('skipPermPill');
+const usagePill = document.getElementById('usagePill');
+const chatEl = document.getElementById('chat');
+const queueBar = document.getElementById('queueBar');
+const queueText = document.getElementById('queueText');
+const sendNowQueueBtn = document.getElementById('sendNowQueueBtn');
+const clearQueueBtn = document.getElementById('clearQueueBtn');
+const attachBar = document.getElementById('attachBar');
+const attachBtn = document.getElementById('attachBtn');
+const attachInput = document.getElementById('attachInput');
+const inputEl = document.getElementById('input');
+const slashMenu = document.getElementById('slashMenu');
+const sendBtn = document.getElementById('sendBtn');
+
+const threadsModal = document.getElementById('threadsModal');
+const threadsBody = document.getElementById('threadsBody');
+const newThreadBtn = document.getElementById('newThreadBtn');
+const closeThreadsBtn = document.getElementById('closeThreadsBtn');
+
+const settingsModal = document.getElementById('settingsModal');
+const settingsTitle = document.getElementById('settingsTitle');
+const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+const deleteRoomBtn = document.getElementById('deleteRoomBtn');
+
+const diffModal = document.getElementById('diffModal');
+const diffBody = document.getElementById('diffBody');
+const closeDiffBtn = document.getElementById('closeDiffBtn');
+const toastEl = document.getElementById('toast');
+const toastDot = document.getElementById('toastDot');
+const toastTitle = document.getElementById('toastTitle');
+const toastBody = document.getElementById('toastBody');
+const pinOverlay = document.getElementById('pinOverlay');
+const pinInput = document.getElementById('pinInput');
+const pinSaveBtn = document.getElementById('pinSaveBtn');
+
+const SVG_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+const SVG_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+const SVG_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+
+const SLASH_COMMANDS = [
+  { cmd: '/status', desc: '현재 방 설정 요약 (0 토큰)', instant: true },
+  { cmd: '/usage', desc: '사용량 조회 (0 토큰)', instant: true },
+  { cmd: '/models', desc: '모델 목록 보기 (0 토큰)', instant: true },
+  { cmd: '/model ', desc: '모델 변경 (0 토큰)', instant: false },
+  { cmd: '/effort ', desc: '강도 변경 none~max (0 토큰)', instant: false },
+  { cmd: '/mode ', desc: '실행 모드 auto/accept-edits/plan', instant: false },
+  { cmd: '/sandbox ', desc: '샌드박스 on/off (--sandbox)', instant: false },
+  { cmd: '/agents', desc: '에이전트 목록 보기 (0 토큰)', instant: true },
+  { cmd: '/agent ', desc: '에이전트 지정 (--agent)', instant: false },
+  { cmd: '/mcp', desc: 'MCP 서버 목록 (0 토큰)', instant: true },
+  { cmd: '/plugins', desc: '설치된 플러그인 목록 (0 토큰)', instant: true },
+  { cmd: '/history', desc: 'CLI 저장 대화 목록 (0 토큰)', instant: true },
+  { cmd: '/resume ', desc: 'CLI 대화 ID로 이어하기', instant: false },
+  { cmd: '/compact', desc: '대화 파일 용량 줄이기 (0 토큰)', instant: true },
+  { cmd: '/diff', desc: 'Git 변경 파일 보기 (0 토큰)', instant: true },
+  { cmd: '/changelog', desc: 'CLI 변경 사항 보기 (0 토큰)', instant: true },
+  { cmd: '/new', desc: '새 대화 시작 (0 토큰)', instant: true },
+  { cmd: '/help', desc: '명령어 도움말 (0 토큰)', instant: true },
+];
+
+// Mobile soft-keyboard height adjustment
+function syncViewportHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncViewportHeight);
+  window.visualViewport.addEventListener('scroll', syncViewportHeight);
+}
+window.addEventListener('resize', syncViewportHeight);
+syncViewportHeight();
+
+function applyTheme(t) {
+  theme = t === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('agy_remote_theme', theme);
+  themeIcon.innerHTML = theme === 'light' ? SVG_MOON : SVG_SUN;
+  themeColorMeta.setAttribute('content', theme === 'light' ? '#f2f2f7' : '#070709');
+}
+
+function openModal(el) {
+  el.style.display = 'flex';
+  requestAnimationFrame(() => el.classList.add('open'));
+}
+
+function closeModal(el) {
+  el.classList.remove('open');
+  setTimeout(() => {
+    if (!el.classList.contains('open')) el.style.display = 'none';
+  }, 220);
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function stripMarkdown(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, '[코드]')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#>*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function renderPreviewMarkdown(raw) {
+  const clean = String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' [코드] ')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  let s = escapeHtml(clean);
+  s = s.replace(/\[([^\]]+)\]\((file:\/\/[^\s)]+)\)/g, '$1');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1');
+  s = s.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return s;
+}
+
+function showToast(title, body = '', kind = 'info') {
+  const cleanTitle = stripMarkdown(title);
+  const cleanBody = stripMarkdown(body);
+  toastDot.className = 'toast-dot ' + (kind || 'info');
+  toastTitle.textContent = cleanTitle;
+  toastBody.textContent = cleanBody;
+  toastBody.style.display = cleanBody ? 'block' : 'none';
+  toastEl.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { toastEl.classList.remove('show'); }, cleanBody ? 3600 : 2800);
+}
+
+function renderMarkdown(raw) {
+  const text = String(raw || '');
+  const codeBlocks = [];
+  const placeholder = text.replace(/```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push({ lang: lang || 'code', code });
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const lines = placeholder.split(/\r?\n/);
+  let html = '';
+  let listType = '';
+
+  function closeList() {
+    if (listType) {
+      html += `</${listType}>`;
+      listType = '';
+    }
+  }
+
+  function inlineFmt(str) {
+    let s = escapeHtml(str);
+    s = s.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\[([^\]]+)\]\((file:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const rawPath = url.replace(/^file:\/\//, '');
+      let cleanPath = rawPath;
+      try { cleanPath = decodeURIComponent(rawPath); } catch {}
+      const encPath = encodeURIComponent(cleanPath);
+      return `<span class="file-chip" data-file-path="${encPath}" title="${escapeHtml(cleanPath)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>${label}</span>`;
+    });
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    return s;
+  }
+
+  for (const line of lines) {
+    const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
+    if (cbMatch) {
+      closeList();
+      const cb = codeBlocks[Number(cbMatch[1])];
+      const encoded = encodeURIComponent(cb.code);
+      html += `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(cb.lang)}</span><button class="copy-btn" data-copy="${encoded}">복사</button></div><pre>${escapeHtml(cb.code)}</pre></div>`;
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      if (listType !== 'ul') { closeList(); html += '<ul>'; listType = 'ul'; }
+      html += `<li>${inlineFmt(line.replace(/^\s*[-*]\s+/, ''))}</li>`;
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      if (listType !== 'ol') { closeList(); html += '<ol>'; listType = 'ol'; }
+      html += `<li>${inlineFmt(line.replace(/^\s*\d+\.\s+/, ''))}</li>`;
+      continue;
+    }
+    closeList();
+
+    if (/^>\s?/.test(line)) {
+      html += `<blockquote>${inlineFmt(line.replace(/^>\s?/, ''))}</blockquote>`;
+    } else if (/^###\s+/.test(line)) {
+      html += `<h3>${inlineFmt(line.replace(/^###\s+/, ''))}</h3>`;
+    } else if (/^##\s+/.test(line)) {
+      html += `<h2>${inlineFmt(line.replace(/^##\s+/, ''))}</h2>`;
+    } else if (/^#\s+/.test(line)) {
+      html += `<h1>${inlineFmt(line.replace(/^#\s+/, ''))}</h1>`;
+    } else if (line.trim() === '') {
+      html += '<div style="height:5px;"></div>';
+    } else {
+      html += `<p>${inlineFmt(line)}</p>`;
+    }
+  }
+  closeList();
+  return html;
+}
+
+function updateSlashMenu() {
+  const val = inputEl.value;
+  if (!val.startsWith('/') || val.includes('\n')) {
+    slashMenu.style.display = 'none';
+    return;
+  }
+  const q = val.toLowerCase();
+  const hits = SLASH_COMMANDS.filter((c) => c.cmd.toLowerCase().startsWith(q));
+  if (!hits.length) {
+    slashMenu.style.display = 'none';
+    return;
+  }
+  slashMenu.innerHTML = '';
+  for (const h of hits) {
+    const div = document.createElement('div');
+    div.className = 'slash-item';
+    div.innerHTML = `<span class="slash-cmd">${escapeHtml(h.cmd.trim())}</span><span class="slash-desc">${escapeHtml(h.desc)}</span>`;
+    div.onclick = () => {
+      slashMenu.style.display = 'none';
+      if (h.instant) {
+        sendText(h.cmd.trim());
+      } else {
+        inputEl.value = h.cmd;
+        inputEl.focus();
+      }
+    };
+    slashMenu.appendChild(div);
+  }
+  slashMenu.style.display = 'block';
+}
+
+function updateNotifyBtn() {
+  notifyBtn.classList.toggle('active', notifyEnabled);
+  notifyBtn.title = notifyEnabled ? '완료 알림 켜짐' : '완료 알림 꺼짐';
+}
+
+function updateSendButton(busy) {
+  sendBtn.disabled = false;
+  sendBtn.innerHTML = SVG_SEND;
+  sendBtn.title = busy ? '대기열에 추가' : '보내기';
+  sendBtn.setAttribute('aria-label', busy ? '대기열에 추가' : '보내기');
+  inputEl.placeholder = busy ? '진행 중에도 다음 메시지를 예약할 수 있어요' : '메시지 또는 /명령어 입력';
+}
+
+function updateQueueBar(queue) {
+  const list = Array.isArray(queue) ? queue : [];
+  if (!list.length) {
+    queueBar.style.display = 'none';
+    return;
+  }
+  queueBar.style.display = 'flex';
+  queueText.textContent = `다음 실행 대기 ${list.length}개 · "${String(list[0].text || '').slice(0, 22)}"`;
+}
+
+function renderAttachBar() {
+  if (!pendingAttachments.length) {
+    attachBar.style.display = 'none';
+    attachBar.innerHTML = '';
+    return;
+  }
+  attachBar.style.display = 'flex';
+  attachBar.innerHTML = '';
+  pendingAttachments.forEach((att, idx) => {
+    const chip = document.createElement('div');
+    chip.className = 'attach-chip';
+    if (att.previewUrl) {
+      const img = document.createElement('img');
+      img.src = att.previewUrl;
+      chip.appendChild(img);
+    }
+    const label = document.createElement('span');
+    label.textContent = att.name;
+    chip.appendChild(label);
+    const rm = document.createElement('button');
+    rm.className = 'attach-remove';
+    rm.type = 'button';
+    rm.textContent = '×';
+    rm.onclick = () => {
+      pendingAttachments.splice(idx, 1);
+      renderAttachBar();
+    };
+    chip.appendChild(rm);
+    attachBar.appendChild(chip);
+  });
+}
+
+async function api(url, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (pin) headers['x-pin'] = pin;
+  if (options.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, Object.assign({}, options, { headers }));
+  if (res.status === 401) {
+    pinOverlay.style.display = 'flex';
+    throw new Error('PIN 필요');
+  }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '오류 발생');
+  return data;
+}
+
+function barColor(pct) {
+  if (pct == null) return '#0a84ff';
+  if (pct <= 15) return '#ff453a';
+  if (pct <= 35) return '#ff9f0a';
+  return '#30d158';
+}
+
+function shortRoomName(name) {
+  return String(name || '').split('·')[0].trim() || name;
+}
+
+function avatarInitial(name) {
+  const clean = String(name || '').trim();
+  const num = clean.match(/\d+/);
+  if (num) return num[0];
+  return clean ? clean.slice(0, 1).toUpperCase() : '?';
+}
+
+function formatElapsed(startedAt) {
+  if (!startedAt) return '';
+  const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  if (sec < 60) return `${sec}초`;
+  return `${Math.floor(sec / 60)}분 ${sec % 60}초`;
+}
+
+function renderHeaderTabs() {
+  if (!currentId) {
+    headerTabs.style.display = 'none';
+    headerTabs.innerHTML = '';
+    return;
+  }
+  headerTabs.style.display = 'flex';
+  headerTabs.innerHTML = '';
+  for (const acc of accounts) {
+    const btn = document.createElement('button');
+    const isActive = acc.id === currentId;
+    btn.className = 'h-tab' + (isActive ? ' active' : '') + (acc.busy ? ' running' : '');
+
+    let pctText = '';
+    if (acc.usage && acc.usage.ok && acc.usage.rows && acc.usage.rows.length) {
+      const u = acc.usage.rows[0];
+      if (u.remainingPct != null) pctText = `${Math.round(u.remainingPct)}%`;
+    }
+    const runHtml = acc.busy
+      ? `<span data-tab-elapsed="${escapeHtml(acc.id)}" style="font-size:11px;color:var(--accent);font-weight:600;">${escapeHtml(formatElapsed(acc.startedAt) || '중')}</span>`
+      : (pctText ? `<span style="font-size:11px;color:var(--muted);font-weight:600;">${escapeHtml(pctText)}</span>` : '');
+
+    btn.innerHTML = `
+      <span class="dot${acc.busy ? ' running' : ''}" style="width:7px;height:7px;background:${acc.busy ? 'var(--accent)' : escapeHtml(acc.color || '#0a84ff')}"></span>
+      <span>${escapeHtml(shortRoomName(acc.name))}</span>
+      ${runHtml}
+      ${acc.unread ? `<span style="width:6px;height:6px;border-radius:50%;background:var(--accent);"></span>` : ''}
+    `;
+    btn.onclick = () => openRoom(acc.id);
+    headerTabs.appendChild(btn);
+  }
+
+  const addBtn = document.createElement('button');
+  addBtn.className = 'h-tab add-tab';
+  addBtn.textContent = '+';
+  addBtn.title = '새 방 추가';
+  addBtn.onclick = () => openSettings(null);
+  headerTabs.appendChild(addBtn);
+}
+
+function projectLabelForPath(cwd) {
+  const p = projects.find((item) => String(item.path).toLowerCase() === String(cwd || '').toLowerCase());
+  return p ? p.name : '';
+}
+
+function renderProjectSelects() {
+  projectSelect.innerHTML = '';
+  for (const p of projects) {
+    const opt = document.createElement('option');
+    opt.value = p.path;
+    opt.textContent = p.name;
+    projectSelect.appendChild(opt);
+  }
+  const presetWrap = document.getElementById('set_projPresets');
+  if (presetWrap) {
+    presetWrap.innerHTML = '';
+    for (const p of projects) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn soft';
+      b.style.padding = '4px 10px';
+      b.style.fontSize = '12px';
+      b.textContent = p.name;
+      b.onclick = () => {
+        document.getElementById('set_cwd').value = p.path;
+      };
+      presetWrap.appendChild(b);
+    }
+  }
+}
+
+function renderDashboard() {
+  renderHeaderTabs();
+  roomCountLabel.textContent = `${accounts.length}개`;
+  cardList.innerHTML = '';
+
+  if (!accounts.length) {
+    const empty = document.createElement('div');
+    empty.className = 'card empty-state';
+    empty.textContent = '아직 연결된 방이 없습니다.\n오른쪽 위 "+ 새 방"을 눌러 시작해 보세요.';
+    cardList.appendChild(empty);
+    return;
+  }
+
+  for (const acc of accounts) {
+    const card = document.createElement('div');
+    card.className = 'card' + (acc.busy ? ' is-running' : '');
+
+    const projName = projectLabelForPath(acc.cwd);
+    const u = (acc.usage && acc.usage.ok && acc.usage.rows && acc.usage.rows.length) ? acc.usage.rows[0] : null;
+    const pct = u && u.remainingPct != null ? Math.max(0, Math.min(100, Math.round(u.remainingPct))) : null;
+    const pctColor = pct == null ? 'var(--muted)' : barColor(pct);
+
+    const metaParts = [];
+    if (projName) metaParts.push(projName);
+    if (acc.planLabel) metaParts.push(acc.planLabel);
+    if (acc.lastStatus === 'error' && !acc.busy) metaParts.push('오류');
+
+    const subHtml = acc.busy
+      ? `${escapeHtml(metaParts.length ? metaParts.join(' · ') + ' · ' : '')}<span data-card-elapsed="${escapeHtml(acc.id)}" style="color:var(--accent);font-weight:600;">실행 중 · ${escapeHtml(formatElapsed(acc.startedAt))}</span>`
+      : escapeHtml(metaParts.join(' · ') || '대기 중');
+
+    const emailHtml = acc.email
+      ? `<div class="card-email" title="${escapeHtml(acc.email)}">✉ ${escapeHtml(acc.email)}</div>`
+      : `<button type="button" class="card-email empty" data-set-email="${escapeHtml(acc.id)}">이메일 미설정 · 등록</button>`;
+
+    const ringState = acc.busy ? 'running' : (acc.lastStatus === 'error' ? 'error' : (acc.mode === 'cli' ? '' : 'idle'));
+    const bgColor = acc.color || '#0a84ff';
+
+    const head = document.createElement('div');
+    head.className = 'card-head';
+    head.innerHTML = `
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+        <div class="card-avatar" style="background:linear-gradient(145deg, ${escapeHtml(bgColor)}, ${escapeHtml(bgColor)}cc);">
+          ${escapeHtml(avatarInitial(acc.name))}
+          <span class="status-ring ${ringState}"></span>
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div class="card-name">${escapeHtml(acc.name)}</div>
+          ${emailHtml}
+          <div class="card-sub">${subHtml}</div>
+        </div>
+      </div>
+      <div class="card-right">
+        ${acc.unread ? `<span class="pill unread">${acc.unread}</span>` : ''}
+        <span class="card-pct" style="color:${pctColor};">${pct != null ? pct + '%' : '—'}</span>
+        <button class="card-more" data-edit="${escapeHtml(acc.id)}" title="설정" aria-label="설정">⋯</button>
+      </div>
+    `;
+    const emailBtn = head.querySelector('[data-set-email]');
+    if (emailBtn) {
+      emailBtn.onclick = (e) => {
+        e.stopPropagation();
+        openSettings(acc);
+      };
+    }
+    head.querySelector('[data-edit]').onclick = (e) => {
+      e.stopPropagation();
+      openSettings(acc);
+    };
+    card.appendChild(head);
+
+    if (pct != null) {
+      const bar = document.createElement('div');
+      bar.className = 'thin-bar';
+      bar.innerHTML = `<div class="thin-bar-fill" style="width:${pct}%;background:${pctColor};"></div>`;
+      card.appendChild(bar);
+    }
+
+    if (acc.preview && acc.preview !== '대화 없음') {
+      const prev = document.createElement('div');
+      prev.className = 'preview';
+      prev.innerHTML = renderPreviewMarkdown(acc.preview);
+      card.appendChild(prev);
+    }
+
+    card.onclick = () => openRoom(acc.id);
+    cardList.appendChild(card);
+  }
+}
+
+function syncRoomHeader() {
+  renderHeaderTabs();
+  const acc = accounts.find((a) => a.id === currentId);
+  if (!acc) return;
+  headerTitle.textContent = acc.name;
+  renderProjectSelects();
+  if (acc.cwd && !Array.from(projectSelect.options).some((o) => o.value.toLowerCase() === acc.cwd.toLowerCase())) {
+    const customOpt = document.createElement('option');
+    customOpt.value = acc.cwd;
+    customOpt.textContent = acc.cwd.split(/[\\/]/).pop() || acc.cwd;
+    projectSelect.appendChild(customOpt);
+  }
+  projectSelect.value = acc.cwd || '';
+  modelSelect.value = acc.model || '';
+  effortSelect.value = acc.effort || '';
+  modeSelect.value = acc.cliMode || '';
+  sandboxPill.textContent = acc.sandbox ? '샌드박스 ON' : '샌드박스 OFF';
+  sandboxPill.className = 'pill ' + (acc.sandbox ? 'run' : '');
+  skipPermPill.style.display = acc.skipPermissions ? 'inline-flex' : 'none';
+  roomStatusPill.textContent = acc.busy
+    ? `${acc.statusText || '실행 중'} · ${formatElapsed(acc.startedAt)}`
+    : (acc.statusText || '대기');
+  roomStatusPill.className = 'pill ' + (acc.busy ? 'run' : acc.lastStatus === 'error' ? 'err' : '');
+  stopBtn.style.display = acc.busy ? 'inline-flex' : 'none';
+  updateSendButton(acc.busy);
+  threadsBadge.textContent = String(acc.threadCount || 1);
+
+  if (acc.usage && acc.usage.ok && acc.usage.rows && acc.usage.rows.length) {
+    const u = acc.usage.rows[0];
+    usagePill.textContent = `남음 ${u.remainingText || '?'}`;
+  } else {
+    usagePill.textContent = '사용량';
+  }
+}
+
+function bindBubbleInteractive(rootEl) {
+  rootEl.querySelectorAll('.copy-btn').forEach((btn) => {
+    btn.onclick = async () => {
+      const code = decodeURIComponent(btn.getAttribute('data-copy') || '');
+      try {
+        await navigator.clipboard.writeText(code);
+        btn.textContent = '복사됨';
+        setTimeout(() => { btn.textContent = '복사'; }, 1400);
+      } catch {
+        showToast('복사 실패', '브라우저 권한을 확인해 주세요', 'error');
+      }
+    };
+  });
+  rootEl.querySelectorAll('.file-chip').forEach((chip) => {
+    chip.onclick = async () => {
+      const fp = decodeURIComponent(chip.getAttribute('data-file-path') || '');
+      try {
+        await navigator.clipboard.writeText(fp);
+        showToast('파일 경로 복사됨', fp, 'done');
+      } catch {
+        showToast('파일 경로', fp, 'info');
+      }
+    };
+  });
+}
+
+function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + m.role + (m.queued ? ' queued' : '');
+  div.dataset.msgId = m.id || `m-${idx}`;
+  const isLiveBot = Boolean(payload.busy && idx === lastBotIdx && m.role === 'assistant');
+
+  if (m.role === 'assistant' && ((Array.isArray(m.steps) && m.steps.length) || isLiveBot)) {
+    const steps = Array.isArray(m.steps) ? m.steps : [];
+    const pId = m.id || `m-${idx}`;
+    const isCollapsed = !isLiveBot && !expandedProgressIds.has(pId);
+
+    const card = document.createElement('div');
+    card.className = 'progress-card' + (isCollapsed ? ' collapsed' : '');
+
+    const head = document.createElement('div');
+    head.className = 'progress-head';
+    const titleTxt = isLiveBot
+      ? (payload.statusText || '작업 중...')
+      : `도구 ${steps.length}개 실행됨`;
+    head.innerHTML = `
+      ${isLiveBot ? '<span class="progress-spinner"></span>' : '<span class="p-dot" style="margin-top:0;"></span>'}
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(titleTxt)}</span>
+      ${steps.length ? '<span class="progress-chevron">▾</span>' : ''}
+    `;
+    if (steps.length) {
+      head.onclick = () => {
+        if (expandedProgressIds.has(pId)) expandedProgressIds.delete(pId);
+        else expandedProgressIds.add(pId);
+        card.classList.toggle('collapsed');
+      };
+    }
+    card.appendChild(head);
+
+    if (steps.length) {
+      const list = document.createElement('div');
+      list.className = 'progress-list';
+      for (const st of steps) {
+        const row = document.createElement('div');
+        row.className = 'progress-row';
+        if (typeof st === 'string') {
+          const legacyMap = {
+            error_message: ['retry', '모델 재시도/알림 (이전 기록)'],
+            read_file: ['', '파일 읽기'],
+            edit_file: ['', '파일 수정'],
+            write_file: ['', '파일 작성'],
+            run_command: ['', '명령 실행'],
+            search_web: ['', '웹 검색'],
+          };
+          const mapped = legacyMap[st];
+          if (mapped) {
+            row.innerHTML = `<span class="p-dot ${mapped[0]}"></span><span class="p-name">${escapeHtml(mapped[1])}</span>`;
+          } else {
+            row.innerHTML = `<span class="p-dot"></span><span class="p-name">${escapeHtml(st)}</span>`;
+          }
+        } else {
+          const stCls = st.state === 'RUNNING'
+            ? 'running'
+            : (st.state === 'RETRY' ? 'retry' : (st.state === 'ERROR' ? 'error' : ''));
+          row.innerHTML = `
+            <span class="p-dot ${stCls}"></span>
+            <div style="min-width:0;">
+              <span class="p-name">${escapeHtml(st.name || '')}</span>
+              ${st.detail ? `<div class="p-detail">${escapeHtml(st.detail)}</div>` : ''}
+            </div>
+          `;
+        }
+        list.appendChild(row);
+      }
+      card.appendChild(list);
+    }
+
+    div.appendChild(card);
+  }
+
+  const txt = document.createElement('div');
+  if (m.role === 'assistant') {
+    if (!m.text && payload.busy && isLiveBot) {
+      txt.innerHTML = '<div class="typing" aria-label="생각 중"><span></span><span></span><span></span></div>';
+    } else {
+      txt.className = 'md';
+      txt.innerHTML = renderMarkdown(m.text || '');
+    }
+  } else {
+    txt.textContent = m.text || '';
+  }
+  div.appendChild(txt);
+
+  if (m.role !== 'system') {
+    const foot = document.createElement('div');
+    foot.className = 'msg-foot';
+    const leftSpan = document.createElement('span');
+    leftSpan.textContent = m.meta || '';
+    foot.appendChild(leftSpan);
+
+    const rightWrap = document.createElement('div');
+    rightWrap.className = 'msg-actions';
+
+    if (m.role === 'assistant' && m.text && !isLiveBot) {
+      const copyAll = document.createElement('button');
+      copyAll.type = 'button';
+      copyAll.className = 'msg-act-btn';
+      copyAll.textContent = '복사';
+      copyAll.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(m.text);
+          copyAll.textContent = '복사됨';
+          setTimeout(() => { copyAll.textContent = '복사'; }, 1400);
+        } catch {
+          showToast('복사 실패', '', 'error');
+        }
+      };
+      rightWrap.appendChild(copyAll);
+
+      const prevUser = [...msgs.slice(0, idx)].reverse().find((x) => x.role === 'user');
+      if (prevUser && prevUser.text) {
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'msg-act-btn';
+        retryBtn.textContent = '다시 질문';
+        retryBtn.onclick = () => sendText(prevUser.text);
+        rightWrap.appendChild(retryBtn);
+      }
+    }
+
+    const timeSpan = document.createElement('span');
+    timeSpan.textContent = m.time || '';
+    rightWrap.appendChild(timeSpan);
+    foot.appendChild(rightWrap);
+    div.appendChild(foot);
+  }
+
+  bindBubbleInteractive(div);
+  return div;
+}
+
+function renderMessages(payload, forceScroll = false) {
+  if (payload.accountId && payload.accountId !== currentId) return;
+  const atBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 95;
+  const msgs = payload.messages || [];
+  const lastBotIdx = [...msgs].map((x) => x.role).lastIndexOf('assistant');
+  const keys = msgs.map((m, i) => m.id || `m-${i}`);
+
+  // Delta update: if only the last message updated (typical during streaming), patch only the last DOM node!
+  const sameThread = payload.threadId === lastRenderedThreadId;
+  const canDeltaPatch =
+    !forceScroll &&
+    sameThread &&
+    keys.length > 0 &&
+    keys.length === lastRenderedKeys.length &&
+    keys.slice(0, -1).every((k, i) => k === lastRenderedKeys[i]) &&
+    chatEl.lastElementChild;
+
+  if (canDeltaPatch) {
+    const lastIdx = msgs.length - 1;
+    const newEl = buildMessageElement(msgs[lastIdx], lastIdx, msgs, payload, lastBotIdx);
+    newEl.style.animation = 'none';
+    chatEl.replaceChild(newEl, chatEl.lastElementChild);
+  } else {
+    chatEl.innerHTML = '';
+    msgs.forEach((m, idx) => {
+      chatEl.appendChild(buildMessageElement(m, idx, msgs, payload, lastBotIdx));
+    });
+  }
+
+  lastRenderedKeys = keys;
+  lastRenderedThreadId = payload.threadId || '';
+
+  if (forceScroll || atBottom) {
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  if (Array.isArray(payload.queue)) {
+    updateQueueBar(payload.queue);
+  }
+
+  if (typeof payload.busy === 'boolean') {
+    updateSendButton(payload.busy);
+    stopBtn.style.display = payload.busy ? 'inline-flex' : 'none';
+    roomStatusPill.textContent = payload.statusText || (payload.busy ? '실행 중' : '대기');
+    roomStatusPill.className = 'pill ' + (payload.busy ? 'run' : payload.lastStatus === 'error' ? 'err' : '');
+  }
+}
+
+async function openRoom(id) {
+  currentId = id;
+  lastRenderedKeys = [];
+  lastRenderedThreadId = '';
+  dashboardView.style.display = 'none';
+  roomView.style.display = 'flex';
+  homeBtn.style.display = 'inline-flex';
+  threadsBtn.style.display = 'inline-flex';
+  roomSettingsBtn.style.display = 'inline-flex';
+  diffBtn.style.display = 'inline-flex';
+  syncRoomHeader();
+  loadModelsForRoom(id);
+  try {
+    await api(`/api/accounts/${encodeURIComponent(id)}/read`, { method: 'POST' });
+    const data = await api(`/api/accounts/${encodeURIComponent(id)}/messages`);
+    renderMessages(data, true);
+  } catch {}
+}
+
+function openHome() {
+  currentId = '';
+  lastRenderedKeys = [];
+  headerTitle.textContent = 'agy 리모컨';
+  dashboardView.style.display = 'flex';
+  roomView.style.display = 'none';
+  homeBtn.style.display = 'none';
+  threadsBtn.style.display = 'none';
+  roomSettingsBtn.style.display = 'none';
+  diffBtn.style.display = 'none';
+  stopBtn.style.display = 'none';
+  renderDashboard();
+}
+
+async function openThreadsModal() {
+  if (!currentId) return;
+  openModal(threadsModal);
+  threadsBody.textContent = '불러오는 중...';
+  try {
+    const data = await api(`/api/accounts/${encodeURIComponent(currentId)}/threads`);
+    threadsBody.innerHTML = '';
+    for (const t of data.threads || []) {
+      const item = document.createElement('div');
+      item.className = 'thread-item' + (t.id === data.activeThreadId ? ' active' : '');
+      item.innerHTML = `
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(t.title)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">메시지 ${t.count}개 · ${escapeHtml(t.updatedAt)}</div>
+        </div>
+        <button class="btn danger" style="padding:5px 10px;font-size:12px;" data-del="${escapeHtml(t.id)}">삭제</button>
+      `;
+      item.onclick = async () => {
+        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/select`, {
+          method: 'POST',
+          body: JSON.stringify({ threadId: t.id }),
+        });
+        closeModal(threadsModal);
+        const msgs = await api(`/api/accounts/${encodeURIComponent(currentId)}/messages`);
+        renderMessages(msgs, true);
+      };
+      item.querySelector('[data-del]').onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('이 대화를 삭제할까요?')) return;
+        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/${encodeURIComponent(t.id)}`, {
+          method: 'DELETE',
+        });
+        openThreadsModal();
+      };
+      threadsBody.appendChild(item);
+    }
+
+    const cliHdr = document.createElement('div');
+    cliHdr.style.cssText = 'font-size:12px;font-weight:700;color:var(--muted);margin:14px 2px 8px;';
+    cliHdr.textContent = 'CLI 저장 대화 (이어하기)';
+    threadsBody.appendChild(cliHdr);
+
+    const cliWrap = document.createElement('div');
+    cliWrap.style.cssText = 'font-size:12.5px;color:var(--muted);padding:4px 2px;';
+    cliWrap.textContent = '불러오는 중...';
+    threadsBody.appendChild(cliWrap);
+
+    try {
+      const cliData = await api(`/api/accounts/${encodeURIComponent(currentId)}/cli-conversations`);
+      const list = (cliData && cliData.conversations) || [];
+      cliWrap.innerHTML = '';
+      if (!list.length) {
+        cliWrap.textContent = cliData.ok ? '저장된 CLI 대화가 없습니다.' : (cliData.error || '불러올 수 없습니다.');
+      } else {
+        for (const c of list) {
+          const ci = document.createElement('div');
+          ci.className = 'thread-item';
+          ci.innerHTML = `
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.title)}</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escapeHtml(c.modified)} · ${escapeHtml(c.size)} · ${escapeHtml(c.id.slice(0, 8))}</div>
+            </div>
+            <button class="btn soft" style="padding:5px 10px;font-size:12px;">이어하기</button>
+          `;
+          ci.onclick = async () => {
+            try {
+              await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/resume`, {
+                method: 'POST',
+                body: JSON.stringify({ conversationId: c.id, title: c.title }),
+              });
+              closeModal(threadsModal);
+              const msgs = await api(`/api/accounts/${encodeURIComponent(currentId)}/messages`);
+              renderMessages(msgs, true);
+              showToast('CLI 대화 연결 완료', c.title, 'done');
+            } catch (err) {
+              alert(err.message);
+            }
+          };
+          cliWrap.appendChild(ci);
+        }
+      }
+    } catch (err) {
+      cliWrap.textContent = err.message;
+    }
+  } catch (err) {
+    threadsBody.textContent = err.message;
+  }
+}
+
+function openSettings(acc) {
+  editingRoomId = acc ? acc.id : '';
+  settingsTitle.textContent = acc ? `${acc.name} 설정` : '새 방 추가';
+  document.getElementById('set_name').value = acc ? acc.name : `방 ${accounts.length + 1} · 새 계정`;
+  document.getElementById('set_email').value = acc ? (acc.email || '') : '';
+  document.getElementById('set_planLabel').value = acc ? (acc.rawPlanLabel || '') : '';
+  document.getElementById('set_color').value = acc ? (acc.color || '#0a84ff') : '#af52de';
+  document.getElementById('set_cwd').value = acc ? (acc.cwd || '') : 'D:\\project_tku';
+  document.getElementById('set_mode').value = acc ? (acc.mode || 'demo') : 'demo';
+  document.getElementById('set_command').value = acc ? (acc.command || 'agy') : 'wsl';
+  document.getElementById('set_baseArgs').value = acc ? (acc.baseArgs || []).join(' ') : '-d Ubuntu -- agy';
+  document.getElementById('set_skipPerm').checked = acc ? acc.skipPermissions !== false : true;
+  deleteRoomBtn.style.display = acc && accounts.length > 1 ? 'inline-flex' : 'none';
+  openModal(settingsModal);
+}
+
+async function saveSettings() {
+  const payload = {
+    name: document.getElementById('set_name').value.trim(),
+    email: document.getElementById('set_email').value.trim(),
+    planLabel: document.getElementById('set_planLabel').value.trim(),
+    color: document.getElementById('set_color').value,
+    cwd: document.getElementById('set_cwd').value.trim(),
+    mode: document.getElementById('set_mode').value,
+    command: document.getElementById('set_command').value.trim(),
+    baseArgsText: document.getElementById('set_baseArgs').value.trim(),
+    skipPermissions: document.getElementById('set_skipPerm').checked,
+  };
+  try {
+    if (editingRoomId) {
+      await api(`/api/accounts/${encodeURIComponent(editingRoomId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      showToast('방 설정 저장됨', payload.name, 'done');
+    } else {
+      await api('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      showToast('새 방 추가됨', payload.name, 'done');
+    }
+    closeModal(settingsModal);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function loadModelsForRoom(accId) {
+  try {
+    const url = accId
+      ? `/api/accounts/${encodeURIComponent(accId)}/models`
+      : '/api/models';
+    const data = await api(url);
+    models = data.models || [];
+    modelSelect.innerHTML = '';
+    for (const m of models) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.label;
+      modelSelect.appendChild(opt);
+    }
+    syncRoomHeader();
+  } catch {}
+}
+
+function playDoneChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+  } catch {}
+}
+
+async function fetchUsage(accId) {
+  try { await api(`/api/accounts/${encodeURIComponent(accId)}/usage`); } catch {}
+}
+
+async function refreshAllUsage() {
+  refreshAllUsageBtn.disabled = true;
+  refreshAllUsageBtn.textContent = '조회 중…';
+  await Promise.all(accounts.map((a) => fetchUsage(a.id)));
+  refreshAllUsageBtn.disabled = false;
+  refreshAllUsageBtn.textContent = '사용량';
+}
+
+function setConnectionStatus(state, text) {
+  connDot.className = 'conn-dot ' + state;
+  connStatus.textContent = serverVersion && state === 'online' ? `${text} · ${serverVersion}` : text;
+}
+
+function connectEvents() {
+  if (eventSource) eventSource.close();
+  const url = pin ? `/api/events?pin=${encodeURIComponent(pin)}` : '/api/events';
+  eventSource = new EventSource(url);
+  eventSource.onopen = () => setConnectionStatus('online', '실시간 연결됨');
+  eventSource.onerror = () => setConnectionStatus('offline', '재연결 중...');
+  eventSource.addEventListener('state', (e) => {
+    let data;
+    try { data = JSON.parse(e.data); } catch { return; }
+    if (data.serverVersion) {
+      serverVersion = data.serverVersion;
+      setConnectionStatus('online', '실시간 연결됨');
+    }
+    projects = data.projects || [];
+    accounts = data.accounts || [];
+    renderDashboard();
+    if (currentId) {
+      if (!accounts.some((a) => a.id === currentId)) {
+        openHome();
+      } else {
+        syncRoomHeader();
+      }
+    }
+  });
+  eventSource.addEventListener('messages', (e) => {
+    let data;
+    try { data = JSON.parse(e.data); } catch { return; }
+    if (data.accountId === currentId) {
+      renderMessages(data, false);
+    }
+  });
+  eventSource.addEventListener('notify', (e) => {
+    let n;
+    try { n = JSON.parse(e.data); } catch { return; }
+    const kind = n.status === 'error' ? 'error' : (n.status === 'done' ? 'done' : 'info');
+    showToast(n.title || '알림', n.body || '', kind);
+    if (notifyEnabled && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(stripMarkdown(n.title || 'agy 리모컨'), {
+          body: stripMarkdown(n.body || ''),
+        });
+      } catch {}
+    }
+    if (notifyEnabled && navigator.vibrate) navigator.vibrate(100);
+    if (notifyEnabled) playDoneChime();
+  });
+}
+
+async function sendText(rawText) {
+  let msg = String(rawText || '').trim();
+  if (pendingAttachments.length) {
+    const attLines = pendingAttachments.map((a) => `[첨부파일: ${a.name}] ${a.path}`).join('\n');
+    msg = msg ? `${msg}\n\n${attLines}` : `${attLines}\n이 파일을 확인해줘.`;
+    pendingAttachments = [];
+    renderAttachBar();
+  }
+  if (!msg || !currentId) return;
+  inputEl.value = '';
+  inputEl.style.height = '40px';
+  slashMenu.style.display = 'none';
+  try {
+    const res = await api(`/api/accounts/${encodeURIComponent(currentId)}/send`, {
+      method: 'POST',
+      body: JSON.stringify({ text: msg }),
+    });
+    if (res && res.queued) {
+      showToast('대기열에 추가됨', `순서 #${res.position}`, 'warn');
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function saveOptions(extra = {}) {
+  if (!currentId) return;
+  try {
+    await api(`/api/accounts/${encodeURIComponent(currentId)}/options`, {
+      method: 'POST',
+      body: JSON.stringify(Object.assign({
+        model: modelSelect.value,
+        effort: effortSelect.value,
+        cliMode: modeSelect.value,
+      }, extra)),
+    });
+    showToast('CLI 옵션 저장됨', '', 'done');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function renderDiffHtml(status, diff) {
+  let html = '';
+  if (status) html += `<span class="diff-hdr">바뀐 파일 목록</span>\n${escapeHtml(status)}\n\n`;
+  if (!diff) {
+    html += status ? '상세 텍스트 변경사항 없음' : '바뀐 파일이 없습니다.';
+    return html;
+  }
+  for (const line of diff.split('\n')) {
+    const esc = escapeHtml(line);
+    if (line.startsWith('diff ') || line.startsWith('@@')) html += `<span class="diff-hdr">${esc}</span>`;
+    else if (line.startsWith('+') && !line.startsWith('+++')) html += `<span class="diff-add">${esc}</span>`;
+    else if (line.startsWith('-') && !line.startsWith('---')) html += `<span class="diff-del">${esc}</span>`;
+    else html += esc + '\n';
+  }
+  return html;
+}
+
+// Surgical 1-second timer update (no full DOM rebuild!)
+function startTicker() {
+  if (tickTimer) return;
+  tickTimer = setInterval(() => {
+    for (const acc of accounts) {
+      if (!acc.busy || !acc.startedAt) continue;
+      const elapsed = formatElapsed(acc.startedAt);
+      const tabEl = document.querySelector(`[data-tab-elapsed="${CSS.escape(acc.id)}"]`);
+      if (tabEl) tabEl.textContent = elapsed || '중';
+      const cardEl = document.querySelector(`[data-card-elapsed="${CSS.escape(acc.id)}"]`);
+      if (cardEl) cardEl.textContent = `실행 중 · ${elapsed}`;
+      if (currentId === acc.id) {
+        roomStatusPill.textContent = `${acc.statusText || '실행 중'} · ${elapsed}`;
+      }
+    }
+  }, 1000);
+}
+
+// File / Image upload handler
+attachBtn.onclick = () => attachInput.click();
+attachInput.onchange = async () => {
+  const files = Array.from(attachInput.files || []);
+  attachInput.value = '';
+  for (const file of files) {
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('파일이 너무 큽니다', `${file.name} (최대 10MB)`, 'error');
+      continue;
+    }
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('파일 읽기 실패'));
+        reader.readAsDataURL(file);
+      });
+      const res = await api('/api/upload', {
+        method: 'POST',
+        body: JSON.stringify({ name: file.name, dataUrl }),
+      });
+      pendingAttachments.push({
+        name: res.name,
+        path: res.path,
+        previewUrl: String(file.type || '').startsWith('image/') ? dataUrl : '',
+      });
+      renderAttachBar();
+      showToast('첨부 완료', res.name, 'done');
+    } catch (err) {
+      showToast('첨부 실패', err.message, 'error');
+    }
+  }
+};
+
+// Event bindings
+homeBtn.onclick = openHome;
+themeBtn.onclick = () => {
+  applyTheme(theme === 'dark' ? 'light' : 'dark');
+  showToast(theme === 'light' ? '라이트 모드' : '다크 모드', '', 'info');
+};
+addRoomBtn.onclick = () => openSettings(null);
+roomSettingsBtn.onclick = () => {
+  const acc = accounts.find((a) => a.id === currentId);
+  if (acc) openSettings(acc);
+};
+
+threadsBtn.onclick = openThreadsModal;
+closeThreadsBtn.onclick = () => closeModal(threadsModal);
+threadsModal.onclick = (e) => { if (e.target === threadsModal) closeModal(threadsModal); };
+newThreadBtn.onclick = async () => {
+  try {
+    await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/new`, { method: 'POST' });
+    closeModal(threadsModal);
+    const msgs = await api(`/api/accounts/${encodeURIComponent(currentId)}/messages`);
+    renderMessages(msgs, true);
+  } catch (err) { alert(err.message); }
+};
+
+closeSettingsBtn.onclick = () => closeModal(settingsModal);
+settingsModal.onclick = (e) => { if (e.target === settingsModal) closeModal(settingsModal); };
+saveSettingsBtn.onclick = saveSettings;
+deleteRoomBtn.onclick = async () => {
+  if (!editingRoomId || !confirm('이 방을 삭제할까요?')) return;
+  try {
+    await api(`/api/accounts/${encodeURIComponent(editingRoomId)}`, { method: 'DELETE' });
+    closeModal(settingsModal);
+    if (currentId === editingRoomId) openHome();
+  } catch (err) { alert(err.message); }
+};
+
+document.getElementById('addProjPresetBtn').onclick = async () => {
+  const p = document.getElementById('set_cwd').value.trim();
+  if (!p) return alert('먼저 경로를 입력해 주세요.');
+  const n = prompt('이 프로젝트의 짧은 이름을 입력해 주세요 (예: 새프로젝트)');
+  if (!n || !n.trim()) return;
+  try {
+    await api('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: n.trim(), path: p }),
+    });
+    showToast('프로젝트 추가됨', n.trim(), 'done');
+  } catch (err) { alert(err.message); }
+};
+
+refreshAllUsageBtn.onclick = refreshAllUsage;
+projectSelect.onchange = async () => {
+  if (!currentId) return;
+  try {
+    await api(`/api/accounts/${encodeURIComponent(currentId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ cwd: projectSelect.value }),
+    });
+    const label = projectLabelForPath(projectSelect.value) || projectSelect.value;
+    showToast('프로젝트 변경됨', label, 'done');
+  } catch (err) { alert(err.message); }
+};
+modelSelect.onchange = () => saveOptions();
+effortSelect.onchange = () => saveOptions();
+modeSelect.onchange = () => saveOptions();
+metaMoreBtn.onclick = () => {
+  const isOpen = roomMetaExtra.classList.toggle('open');
+  metaMoreBtn.textContent = isOpen ? '옵션 ▴' : '옵션 ▾';
+  metaMoreBtn.classList.toggle('run', isOpen);
+};
+sandboxPill.onclick = () => {
+  const acc = accounts.find((a) => a.id === currentId);
+  if (!acc) return;
+  saveOptions({ sandbox: !acc.sandbox });
+};
+usagePill.onclick = () => currentId && fetchUsage(currentId).then(() => showToast('사용량 업데이트됨', '', 'done'));
+
+notifyBtn.onclick = async () => {
+  if (!notifyEnabled) {
+    if ('Notification' in window && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch {}
+    }
+    notifyEnabled = true;
+    showToast('완료 알림 켜짐', '답변이 끝나면 알려드려요', 'done');
+  } else {
+    notifyEnabled = false;
+    showToast('완료 알림 꺼짐', '', 'info');
+  }
+  localStorage.setItem('agy_remote_notify', notifyEnabled ? '1' : '0');
+  updateNotifyBtn();
+};
+
+diffBtn.onclick = async () => {
+  if (!currentId) return;
+  openModal(diffModal);
+  diffBody.textContent = '불러오는 중...';
+  try {
+    const data = await api(`/api/accounts/${encodeURIComponent(currentId)}/diff`);
+    diffBody.innerHTML = data.ok ? renderDiffHtml(data.status, data.diff) : escapeHtml(data.error || '불러올 수 없습니다.');
+  } catch (err) { diffBody.textContent = err.message; }
+};
+closeDiffBtn.onclick = () => closeModal(diffModal);
+diffModal.onclick = (e) => { if (e.target === diffModal) closeModal(diffModal); };
+
+powerBtn.onclick = async () => {
+  openModal(powerModal);
+  powerInfoBox.innerHTML = '<div class="info-card">PC 정보 불러오는 중...</div>';
+  try {
+    const data = await api('/api/system');
+    const upSec = Number(data.uptimeSec || 0);
+    const upText = upSec >= 3600
+      ? `${Math.floor(upSec / 3600)}시간 ${Math.floor((upSec % 3600) / 60)}분`
+      : (upSec >= 60 ? `${Math.floor(upSec / 60)}분 ${upSec % 60}초` : `${upSec}초`);
+    const srvCard = `
+      <div class="info-card">
+        <div class="info-card-title">서버 상태</div>
+        <div class="info-card-row"><span>버전</span><span>${escapeHtml(data.serverVersion || '구버전 (수동 재시작 1회 필요)')}</span></div>
+        <div class="info-card-row"><span>PID / 가동</span><span>${escapeHtml(data.pid || '-')} · ${escapeHtml(upText)}</span></div>
+      </div>
+    `;
+    const list = data.interfaces || [];
+    if (list.length) {
+      lastMacAddress = list[0].mac || '';
+      powerInfoBox.innerHTML = srvCard + list
+        .map((n) => `
+          <div class="info-card">
+            <div class="info-card-title">${escapeHtml(n.name)}</div>
+            <div class="info-card-row"><span>IP</span><span>${escapeHtml(n.ip)}:${data.port}</span></div>
+            <div class="info-card-row"><span>MAC</span><span>${escapeHtml(n.mac)}</span></div>
+          </div>
+        `).join('');
+    } else {
+      powerInfoBox.innerHTML = srvCard + `<div class="info-card">호스트: ${escapeHtml(data.hostname)}<br>연결된 랜 정보를 찾지 못했습니다.</div>`;
+    }
+  } catch (err) {
+    powerInfoBox.innerHTML = `<div class="info-card">${escapeHtml(err.message)}</div>`;
+  }
+};
+closePowerBtn.onclick = () => closeModal(powerModal);
+powerModal.onclick = (e) => { if (e.target === powerModal) closeModal(powerModal); };
+copyMacBtn.onclick = async () => {
+  if (!lastMacAddress) return showToast('복사할 MAC 주소가 없습니다.', '', 'warn');
+  try {
+    await navigator.clipboard.writeText(lastMacAddress);
+    showToast('MAC 주소 복사됨', lastMacAddress, 'done');
+  } catch {
+    prompt('MAC 주소를 복사하세요:', lastMacAddress);
+  }
+};
+powerRestartBtn.onclick = async () => {
+  if (!confirm('서버를 재시작할까요? (진행 중이던 대화와 대기열은 자동 저장됩니다)')) return;
+  powerRestartBtn.disabled = true;
+  powerRestartBtn.textContent = '재시작 중...';
+  try {
+    const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'restart' }) });
+    const oldPid = r.oldPid;
+    showToast('서버 재시작 중...', '새 서버 응답을 기다립니다', 'warn');
+    closeModal(powerModal);
+
+    let tries = 0;
+    const poll = setInterval(async () => {
+      tries += 1;
+      try {
+        const sys = await api('/api/system');
+        if (sys && (!oldPid || sys.pid !== oldPid)) {
+          clearInterval(poll);
+          showToast('새 서버로 재시작 완료!', sys.serverVersion || '', 'done');
+          setTimeout(() => location.reload(), 250);
+          return;
+        }
+      } catch {}
+      if (tries >= 30) {
+        clearInterval(poll);
+        powerRestartBtn.disabled = false;
+        powerRestartBtn.textContent = '서버 재시작';
+        showToast('재시작 대기 시간 초과', '페이지를 새로고침해 보세요', 'error');
+      }
+    }, 500);
+  } catch (err) {
+    powerRestartBtn.disabled = false;
+    powerRestartBtn.textContent = '서버 재시작';
+    alert(err.message);
+  }
+};
+powerResetStuckBtn.onclick = async () => {
+  if (!confirm('모든 방의 실행 중 상태를 강제로 대기로 초기화할까요?')) return;
+  try {
+    const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'reset-stuck' }) });
+    showToast('상태 초기화 완료', r.message || '', 'done');
+    closeModal(powerModal);
+  } catch (err) { alert(err.message); }
+};
+powerReloadUiBtn.onclick = () => location.reload();
+powerSleepBtn.onclick = async () => {
+  if (!confirm('PC를 절전 모드로 전환할까요?')) return;
+  try {
+    const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'sleep' }) });
+    showToast('절전 요청됨', r.message || '', 'info');
+    closeModal(powerModal);
+  } catch (err) { alert(err.message); }
+};
+powerShutdownBtn.onclick = async () => {
+  if (!confirm('정말 10초 후 PC를 끌까요? (잘못 눌렀으면 바로 "종료 예약 취소"를 누르세요)')) return;
+  try {
+    const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'shutdown' }) });
+    showToast('종료 예약됨', r.message || '', 'warn');
+  } catch (err) { alert(err.message); }
+};
+powerCancelBtn.onclick = async () => {
+  try {
+    const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'cancel' }) });
+    showToast('종료 취소됨', r.message || '', 'done');
+  } catch (err) { alert(err.message); }
+};
+
+sendBtn.onclick = () => sendText(inputEl.value);
+sendNowQueueBtn.onclick = async () => {
+  if (!currentId) return;
+  try {
+    await api(`/api/accounts/${encodeURIComponent(currentId)}/queue/send-now`, { method: 'POST' });
+    showToast('즉시 전송 시작', '현재 작업을 중단하고 바로 보냅니다', 'warn');
+  } catch (err) {
+    alert(err.message);
+  }
+};
+clearQueueBtn.onclick = async () => {
+  if (!currentId) return;
+  try {
+    await api(`/api/accounts/${encodeURIComponent(currentId)}/queue/clear`, { method: 'POST' });
+    showToast('대기 중인 메시지 취소됨', '', 'info');
+  } catch (err) {
+    alert(err.message);
+  }
+};
+inputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendText(inputEl.value);
+  }
+});
+inputEl.addEventListener('input', () => {
+  inputEl.style.height = '40px';
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 128) + 'px';
+  updateSlashMenu();
+});
+document.querySelectorAll('[data-quick]').forEach((btn) => {
+  btn.onclick = () => sendText(btn.getAttribute('data-quick'));
+});
+stopBtn.onclick = async () => {
+  if (!currentId) return;
+  await api(`/api/accounts/${encodeURIComponent(currentId)}/stop`, { method: 'POST' });
+};
+pinSaveBtn.onclick = () => {
+  pin = pinInput.value.trim();
+  localStorage.setItem('agy_remote_pin', pin);
+  pinOverlay.style.display = 'none';
+  init();
+};
+pinInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') pinSaveBtn.click();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    [threadsModal, settingsModal, powerModal, diffModal].forEach((m) => {
+      if (m.classList.contains('open')) closeModal(m);
+    });
+  }
+});
+
+async function init() {
+  applyTheme(theme);
+  updateNotifyBtn();
+  startTicker();
+  try {
+    const data = await api('/api/state');
+    if (data.serverVersion) serverVersion = data.serverVersion;
+    projects = data.projects || [];
+    accounts = data.accounts || [];
+    renderProjectSelects();
+    renderDashboard();
+    loadModelsForRoom('');
+    connectEvents();
+  } catch {}
+}
+
+init();

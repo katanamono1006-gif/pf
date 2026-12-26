@@ -1,0 +1,28 @@
+{
+  "port": 4500,
+  "host": "127.0.0.1",
+  "pin": "change-this-pin",
+  "projects": [
+    {
+      "name": "예시 프로젝트",
+      "path": "D:\\my-project"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "account-1",
+      "name": "방 1 · 기본 계정",
+      "email": "",
+      "planLabel": "",
+      "description": "Windows에 로그인된 기본 agy 계정",
+      "color": "#4f8cff",
+      "mode": "cli",
+      "command": "agy",
+      "baseArgs": [],
+      "cwd": "D:\\my-project",
+      "defaultModel": "",
+      "defaultEffort": "",
+      "skipPermissions": false
+    }
+  ]
+}
