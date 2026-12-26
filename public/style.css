@@ -1335,3 +1335,80 @@ textarea {
   border-radius: 14px;
   font-size: 14px;
 }
+
+/* Thread Search, Pin & CLI Server Controls */
+.thread-search-wrap {
+  padding: 10px 16px 2px;
+}
+.thread-search-wrap input,
+.modal-text-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 0.5px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+}
+.thread-search-wrap input:focus,
+.modal-text-input:focus {
+  border-color: var(--accent);
+}
+.modal-text-input {
+  margin: 12px 0 16px;
+}
+.thread-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.thread-pin-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--warn);
+  background: rgba(255, 159, 10, 0.14);
+  border: 0.5px solid rgba(255, 159, 10, 0.32);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.thread-item.pinned {
+  border-color: rgba(255, 159, 10, 0.35);
+}
+.cli-srv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 0.5px solid var(--border);
+}
+.cli-srv-row:first-child {
+  border-top: none;
+}
+.cli-srv-info {
+  min-width: 0;
+  flex: 1;
+}
+.cli-srv-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.cli-srv-status {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+}
+.cli-srv-btns {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}

@@ -159,6 +159,9 @@
           <button class="btn" id="closeThreadsBtn">완료</button>
         </div>
       </div>
+      <div class="thread-search-wrap">
+        <input type="text" id="threadSearchInput" placeholder="대화 제목 검색..." autocomplete="off" />
+      </div>
       <div class="modal-body" id="threadsBody"></div>
     </div>
   </div>
@@ -248,6 +251,13 @@
       </div>
       <div class="modal-body">
         <div id="powerInfoBox">불러오는 중...</div>
+        <div class="info-card" id="cliServersBox">
+          <div class="info-card-title" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>공유 CLI 서버 상태</span>
+            <button type="button" class="msg-act-btn" id="refreshCliServersBtn">조회</button>
+          </div>
+          <div id="cliServersList" style="font-size:12px;color:var(--muted);margin-top:6px;">조회를 눌러 각 방의 <code>agy server status</code>를 확인합니다.</div>
+        </div>
         <div class="power-grid">
           <button class="btn soft" id="powerRestartBtn">서버 재시작</button>
           <button class="btn subtle" id="powerResetStuckBtn">상태 초기화</button>
@@ -299,6 +309,18 @@
       <div class="confirm-actions">
         <button type="button" class="btn subtle" id="confirmCancelBtn">취소</button>
         <button type="button" class="btn primary" id="confirmOkBtn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-app Input Modal -->
+  <div class="modal-bg modal-center" id="inputModal">
+    <div class="confirm-box">
+      <div class="confirm-title" id="inputModalTitle">입력</div>
+      <input type="text" id="inputModalField" class="modal-text-input" autocomplete="off" />
+      <div class="confirm-actions">
+        <button type="button" class="btn subtle" id="inputModalCancelBtn">취소</button>
+        <button type="button" class="btn primary" id="inputModalOkBtn">확인</button>
       </div>
     </div>
   </div>

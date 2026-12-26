@@ -32,6 +32,16 @@ const confirmTitle = document.getElementById('confirmTitle');
 const confirmDesc = document.getElementById('confirmDesc');
 const confirmCancelBtn = document.getElementById('confirmCancelBtn');
 const confirmOkBtn = document.getElementById('confirmOkBtn');
+const threadSearchInput = document.getElementById('threadSearchInput');
+const refreshCliServersBtn = document.getElementById('refreshCliServersBtn');
+const cliServersList = document.getElementById('cliServersList');
+const inputModal = document.getElementById('inputModal');
+const inputModalTitle = document.getElementById('inputModalTitle');
+const inputModalField = document.getElementById('inputModalField');
+const inputModalCancelBtn = document.getElementById('inputModalCancelBtn');
+const inputModalOkBtn = document.getElementById('inputModalOkBtn');
+let inputResolver = null;
+let cachedThreadsPayload = null;
 
 const headerTitle = document.getElementById('headerTitle');
 const headerTabs = document.getElementById('headerTabs');
@@ -192,6 +202,36 @@ function hexToRgba(hex, alpha = 0.14) {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function showInput(title, defaultValue = '', placeholder = '') {
+  return new Promise((resolve) => {
+    if (inputResolver) inputResolver(null);
+    inputResolver = resolve;
+    inputModalTitle.textContent = title;
+    inputModalField.value = defaultValue;
+    inputModalField.placeholder = placeholder;
+    openModal(inputModal);
+    setTimeout(() => { inputModalField.focus(); inputModalField.select(); }, 80);
+  });
+}
+
+function resolveInput(val) {
+  const r = inputResolver;
+  inputResolver = null;
+  closeModal(inputModal);
+  if (r) r(val);
+}
+
+function updateDocumentTitle() {
+  const runningCount = accounts.filter((a) => a.busy).length;
+  const unreadCount = accounts.reduce((sum, a) => sum + (Number(a.unread) || 0), 0);
+  const currentAcc = currentId ? accounts.find((a) => a.id === currentId) : null;
+  const base = currentAcc ? `${shortRoomName(currentAcc.name)} · agy 리모컨` : 'agy 리모컨';
+  const tags = [];
+  if (runningCount > 0) tags.push(`작업 중 ${runningCount}`);
+  if (unreadCount > 0) tags.push(`새 답장 ${unreadCount}`);
+  document.title = tags.length ? `(${tags.join(' · ')}) ${base}` : base;
 }
 
 function escapeHtml(s) {
@@ -556,6 +596,7 @@ function renderProjectSelects() {
 }
 
 function renderDashboard() {
+  updateDocumentTitle();
   renderHeaderTabs();
   roomCountLabel.textContent = `${accounts.length}개`;
   cardList.innerHTML = '';
@@ -651,6 +692,7 @@ function renderDashboard() {
 }
 
 function syncRoomHeader() {
+  updateDocumentTitle();
   renderHeaderTabs();
   const acc = accounts.find((a) => a.id === currentId);
   if (!acc) return;
@@ -936,53 +978,111 @@ function openHome() {
   renderDashboard();
 }
 
+function renderThreadsList(data) {
+  const q = (threadSearchInput ? threadSearchInput.value : '').trim().toLowerCase();
+  const rawThreads = (data && data.threads) || [];
+  const filtered = q
+    ? rawThreads.filter((t) => String(t.title || '').toLowerCase().includes(q))
+    : rawThreads;
+
+  threadsBody.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'font-size:13px;color:var(--muted);padding:12px 4px;text-align:center;';
+    empty.textContent = q ? '검색 결과가 없습니다.' : '대화가 없습니다.';
+    threadsBody.appendChild(empty);
+  }
+  for (const t of filtered) {
+    const item = document.createElement('div');
+    item.className = 'thread-item'
+      + (t.id === data.activeThreadId ? ' active' : '')
+      + (t.pinned ? ' pinned' : '');
+    const pinBadge = t.pinned ? '<span class="thread-pin-badge">고정</span>' : '';
+    item.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pinBadge}${escapeHtml(t.title)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;">메시지 ${t.count}개 · ${escapeHtml(t.updatedAt)}</div>
+      </div>
+      <div class="thread-actions">
+        <button class="btn subtle" style="padding:5px 8px;font-size:11.5px;" data-pin="${escapeHtml(t.id)}">${t.pinned ? '해제' : '고정'}</button>
+        <button class="btn subtle" style="padding:5px 8px;font-size:11.5px;" data-rename="${escapeHtml(t.id)}">이름</button>
+        <button class="btn danger" style="padding:5px 9px;font-size:11.5px;" data-del="${escapeHtml(t.id)}">삭제</button>
+      </div>
+    `;
+    item.onclick = async () => {
+      await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/select`, {
+        method: 'POST',
+        body: JSON.stringify({ threadId: t.id }),
+      });
+      closeModal(threadsModal);
+      const msgs = await api(`/api/accounts/${encodeURIComponent(currentId)}/messages`);
+      renderMessages(msgs, true);
+    };
+    item.querySelector('[data-pin]').onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/pin`, {
+          method: 'POST',
+          body: JSON.stringify({ threadId: t.id, pinned: !t.pinned }),
+        });
+        openThreadsModal();
+      } catch (err) {
+        showToast('고정 변경 실패', err.message, 'error');
+      }
+    };
+    item.querySelector('[data-rename]').onclick = async (e) => {
+      e.stopPropagation();
+      const next = await showInput('대화 이름 변경', t.title, '새 대화 제목');
+      if (!next || !next.trim() || next.trim() === t.title) return;
+      try {
+        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/rename`, {
+          method: 'POST',
+          body: JSON.stringify({ threadId: t.id, title: next.trim() }),
+        });
+        openThreadsModal();
+      } catch (err) {
+        showToast('이름 변경 실패', err.message, 'error');
+      }
+    };
+    item.querySelector('[data-del]').onclick = async (e) => {
+      e.stopPropagation();
+      if (!(await showConfirm('이 대화를 삭제할까요?', { title: '대화 삭제', okText: '삭제', danger: true }))) return;
+      await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/${encodeURIComponent(t.id)}`, {
+        method: 'DELETE',
+      });
+      openThreadsModal();
+    };
+    threadsBody.appendChild(item);
+  }
+
+  const cliHdr = document.createElement('div');
+  cliHdr.style.cssText = 'font-size:12px;font-weight:700;color:var(--muted);margin:14px 2px 8px;';
+  cliHdr.textContent = 'CLI 저장 대화 (이어하기)';
+  threadsBody.appendChild(cliHdr);
+
+  const cliWrap = document.createElement('div');
+  cliWrap.id = 'cliConvWrap';
+  cliWrap.style.cssText = 'font-size:12.5px;color:var(--muted);padding:4px 2px;';
+  cliWrap.textContent = '불러오는 중...';
+  threadsBody.appendChild(cliWrap);
+}
+
 async function openThreadsModal() {
   if (!currentId) return;
   openModal(threadsModal);
+  if (threadSearchInput && !threadSearchInput._bound) {
+    threadSearchInput._bound = true;
+    threadSearchInput.addEventListener('input', () => {
+      if (cachedThreadsPayload) renderThreadsList(cachedThreadsPayload);
+    });
+  }
   threadsBody.textContent = '불러오는 중...';
   try {
     const data = await api(`/api/accounts/${encodeURIComponent(currentId)}/threads`);
-    threadsBody.innerHTML = '';
-    for (const t of data.threads || []) {
-      const item = document.createElement('div');
-      item.className = 'thread-item' + (t.id === data.activeThreadId ? ' active' : '');
-      item.innerHTML = `
-        <div style="min-width:0;flex:1;">
-          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(t.title)}</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:2px;">메시지 ${t.count}개 · ${escapeHtml(t.updatedAt)}</div>
-        </div>
-        <button class="btn danger" style="padding:5px 10px;font-size:12px;" data-del="${escapeHtml(t.id)}">삭제</button>
-      `;
-      item.onclick = async () => {
-        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/select`, {
-          method: 'POST',
-          body: JSON.stringify({ threadId: t.id }),
-        });
-        closeModal(threadsModal);
-        const msgs = await api(`/api/accounts/${encodeURIComponent(currentId)}/messages`);
-        renderMessages(msgs, true);
-      };
-      item.querySelector('[data-del]').onclick = async (e) => {
-        e.stopPropagation();
-        if (!(await showConfirm('이 대화를 삭제할까요?', { title: '대화 삭제', okText: '삭제', danger: true }))) return;
-        await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/${encodeURIComponent(t.id)}`, {
-          method: 'DELETE',
-        });
-        openThreadsModal();
-      };
-      threadsBody.appendChild(item);
-    }
-
-    const cliHdr = document.createElement('div');
-    cliHdr.style.cssText = 'font-size:12px;font-weight:700;color:var(--muted);margin:14px 2px 8px;';
-    cliHdr.textContent = 'CLI 저장 대화 (이어하기)';
-    threadsBody.appendChild(cliHdr);
-
-    const cliWrap = document.createElement('div');
-    cliWrap.style.cssText = 'font-size:12.5px;color:var(--muted);padding:4px 2px;';
-    cliWrap.textContent = '불러오는 중...';
-    threadsBody.appendChild(cliWrap);
-
+    cachedThreadsPayload = data;
+    renderThreadsList(data);
+    const cliWrap = document.getElementById('cliConvWrap');
+    if (!cliWrap) return;
     try {
       const cliData = await api(`/api/accounts/${encodeURIComponent(currentId)}/cli-conversations`);
       const list = (cliData && cliData.conversations) || [];
@@ -1011,7 +1111,7 @@ async function openThreadsModal() {
               renderMessages(msgs, true);
               showToast('CLI 대화 연결 완료', c.title, 'done');
             } catch (err) {
-              alert(err.message);
+              showToast('연결 실패', err.message, 'error');
             }
           };
           cliWrap.appendChild(ci);
@@ -1693,12 +1793,69 @@ pinInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') pinSaveBtn.click();
 });
 
+async function loadCliServersStatus() {
+  if (!cliServersList) return;
+  cliServersList.textContent = '조회 중...';
+  try {
+    const data = await api('/api/cli-servers');
+    const rows = (data && data.servers) || [];
+    if (!rows.length) {
+      cliServersList.textContent = '연결된 방이 없습니다.';
+      return;
+    }
+    cliServersList.innerHTML = rows.map((r) => `
+      <div class="cli-srv-row">
+        <div class="cli-srv-info">
+          <div class="cli-srv-name">${escapeHtml(r.name)}</div>
+          <div class="cli-srv-status" title="${escapeHtml(r.output || '')}">${escapeHtml(String(r.output || '').split('\n')[0] || '-')}</div>
+        </div>
+        ${r.mode === 'cli' ? `
+          <div class="cli-srv-btns">
+            <button type="button" class="msg-act-btn" data-srv-act="start" data-srv-id="${escapeHtml(r.id)}">시작</button>
+            <button type="button" class="msg-act-btn" data-srv-act="stop" data-srv-id="${escapeHtml(r.id)}">중지</button>
+          </div>
+        ` : ''}
+      </div>
+    `).join('');
+    cliServersList.querySelectorAll('[data-srv-act]').forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute('data-srv-id');
+        const action = btn.getAttribute('data-srv-act');
+        btn.disabled = true;
+        try {
+          const r = await api(`/api/accounts/${encodeURIComponent(id)}/cli-server`, {
+            method: 'POST',
+            body: JSON.stringify({ action }),
+          });
+          showToast(r.ok ? `CLI 서버 ${action === 'start' ? '시작' : '중지'}됨` : 'CLI 서버 명령 실패', r.output || '', r.ok ? 'done' : 'error');
+          loadCliServersStatus();
+        } catch (err) {
+          showToast('오류', err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+  } catch (err) {
+    cliServersList.textContent = err.message;
+  }
+}
+
+if (refreshCliServersBtn) refreshCliServersBtn.onclick = loadCliServersStatus;
+inputModalCancelBtn.onclick = () => resolveInput(null);
+inputModalOkBtn.onclick = () => resolveInput(inputModalField.value);
+inputModal.onclick = (e) => { if (e.target === inputModal) resolveInput(null); };
+inputModalField.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); resolveInput(inputModalField.value); }
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     [threadsModal, settingsModal, powerModal, diffModal, usageModal].forEach((m) => {
       if (m.classList.contains('open')) closeModal(m);
     });
     if (confirmModal.classList.contains('open')) resolveConfirm(false);
+    if (inputModal.classList.contains('open')) resolveInput(null);
   }
 });
 

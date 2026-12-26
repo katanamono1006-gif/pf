@@ -101,6 +101,7 @@ function saveSessionsSoon() {
         id: t.id,
         title: t.title,
         conversationId: t.conversationId || '',
+        pinned: Boolean(t.pinned),
         updatedAt: t.updatedAt || '',
         messages: (t.messages || []).slice(-100),
       })),
@@ -1127,11 +1128,13 @@ const server = http.createServer(async (req, res) => {
       const acc = currentConfig.accounts.find((a) => a.id === accId);
       if (!acc) return sendJson(res, 404, { error: '방을 찾을 수 없습니다.' });
       const s = getSession(acc);
+      const sortedThreads = [...s.threads].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
       return sendJson(res, 200, {
         activeThreadId: s.activeThreadId,
-        threads: s.threads.map((t) => ({
+        threads: sortedThreads.map((t) => ({
           id: t.id,
           title: t.title,
+          pinned: Boolean(t.pinned),
           updatedAt: t.updatedAt || '',
           conversationId: t.conversationId ? t.conversationId.slice(0, 8) : '',
           count: (t.messages || []).filter((m) => m.role !== 'system').length,
@@ -1173,6 +1176,79 @@ const server = http.createServer(async (req, res) => {
       emitState();
       emitMessages(acc.id);
       return sendJson(res, 200, { ok: true });
+    }
+
+    const threadPinMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/threads\/pin$/);
+    if (req.method === 'POST' && threadPinMatch) {
+      const accId = decodeURIComponent(threadPinMatch[1]);
+      const acc = currentConfig.accounts.find((a) => a.id === accId);
+      if (!acc) return sendJson(res, 404, { error: '방을 찾을 수 없습니다.' });
+      const s = getSession(acc);
+      try {
+        const body = await readBody(req);
+        const t = s.threads.find((item) => item.id === body.threadId);
+        if (!t) return sendJson(res, 404, { error: '대화를 찾을 수 없습니다.' });
+        t.pinned = typeof body.pinned === 'boolean' ? body.pinned : !t.pinned;
+        saveSessionsSoon();
+        emitState();
+        return sendJson(res, 200, { ok: true, pinned: t.pinned });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
+    const threadRenameMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/threads\/rename$/);
+    if (req.method === 'POST' && threadRenameMatch) {
+      const accId = decodeURIComponent(threadRenameMatch[1]);
+      const acc = currentConfig.accounts.find((a) => a.id === accId);
+      if (!acc) return sendJson(res, 404, { error: '방을 찾을 수 없습니다.' });
+      const s = getSession(acc);
+      try {
+        const body = await readBody(req);
+        const title = String(body.title || '').trim().slice(0, 60);
+        if (!title) return sendJson(res, 400, { error: '새 제목을 입력해 주세요.' });
+        const t = s.threads.find((item) => item.id === body.threadId);
+        if (!t) return sendJson(res, 404, { error: '대화를 찾을 수 없습니다.' });
+        t.title = title;
+        saveSessionsSoon();
+        emitState();
+        emitMessages(acc.id);
+        return sendJson(res, 200, { ok: true, title: t.title });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/api/cli-servers') {
+      const results = await Promise.all(
+        currentConfig.accounts.map(async (acc) => {
+          if (acc.mode !== 'cli') {
+            return { id: acc.id, name: acc.name, mode: acc.mode, ok: false, output: '체험 모드' };
+          }
+          const r = await runCliSubcommand(acc, ['server', 'status'], 6000);
+          return { id: acc.id, name: acc.name, mode: acc.mode, ok: r.ok, output: r.output };
+        })
+      );
+      return sendJson(res, 200, { ok: true, servers: results });
+    }
+
+    const cliSrvMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/cli-server$/);
+    if (req.method === 'POST' && cliSrvMatch) {
+      const accId = decodeURIComponent(cliSrvMatch[1]);
+      const acc = currentConfig.accounts.find((a) => a.id === accId);
+      if (!acc) return sendJson(res, 404, { error: '방을 찾을 수 없습니다.' });
+      if (acc.mode !== 'cli') return sendJson(res, 400, { error: '체험 모드 방에서는 사용할 수 없습니다.' });
+      try {
+        const body = await readBody(req);
+        const action = String(body.action || 'status').toLowerCase();
+        if (!['status', 'start', 'stop'].includes(action)) {
+          return sendJson(res, 400, { error: '지원하지 않는 명령입니다.' });
+        }
+        const r = await runCliSubcommand(acc, ['server', action], 15000);
+        return sendJson(res, 200, { ok: r.ok, action, output: r.output });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
     }
 
     const threadDelMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/threads\/([^/]+)$/);
