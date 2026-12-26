@@ -1412,3 +1412,198 @@ textarea {
   gap: 4px;
   flex-shrink: 0;
 }
+
+/* ============================================================
+   Live Shimmer, Reconnect Banner, Chat Search, Diff Cards,
+   Syntax Highlighting, Quick Editor, Handoff
+   ============================================================ */
+@keyframes shimmerSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+.card.is-running::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 2.5px;
+  background: linear-gradient(90deg, transparent, var(--accent), #64d2ff, transparent);
+  animation: shimmerSlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.card-live-step {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.card-live-step::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: pulseRun 1.2s ease-in-out infinite;
+}
+
+.conn-banner {
+  display: none;
+  padding: 5px 14px;
+  background: rgba(255, 159, 10, 0.16);
+  border-bottom: 0.5px solid rgba(255, 159, 10, 0.35);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.conn-banner.show {
+  display: block;
+}
+
+.chat-search-bar {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border-bottom: 0.5px solid var(--border);
+}
+.chat-search-bar.open {
+  display: flex;
+}
+.chat-search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 0.5px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.chat-search-bar input:focus {
+  border-color: var(--accent);
+}
+.chat-search-count {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  min-width: 34px;
+  text-align: center;
+}
+.msg.search-hit {
+  outline: 1.5px solid var(--warn);
+  outline-offset: 2px;
+}
+
+/* Collapsible Per-File Diff Cards */
+.diff-file-card {
+  border: 0.5px solid var(--border-strong);
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 10px;
+  background: var(--panel-elevated);
+}
+.diff-file-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+.diff-file-head:hover {
+  background: rgba(120, 120, 128, 0.12);
+}
+.diff-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.diff-stats {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+.diff-stat-add { color: var(--ok); }
+.diff-stat-del { color: var(--danger); }
+.diff-file-body {
+  border-top: 0.5px solid var(--border);
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre;
+  background: var(--code-bg);
+}
+.diff-file-card.collapsed .diff-file-body {
+  display: none;
+}
+
+/* Lightweight Offline Syntax Highlighting */
+.tok-com { color: #7e8a9a; font-style: italic; }
+.tok-str { color: #7ee787; }
+.tok-kw { color: #ff7b72; font-weight: 600; }
+.tok-num { color: #79c0ff; }
+
+/* Quick prompt editor & handoff */
+.quick-edit-btn {
+  border-style: dashed !important;
+  color: var(--muted) !important;
+}
+.quick-editor-area {
+  width: 100%;
+  min-height: 140px;
+  border-radius: 14px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: var(--panel-2);
+  border: 0.5px solid var(--border-strong);
+  color: var(--text);
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+}
+.handoff-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 0.5px solid var(--border);
+  background: var(--panel-elevated);
+  margin-bottom: 8px;
+}
+.handoff-btns {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.artifact-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 12px 2px 6px;
+}
+.artifact-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}

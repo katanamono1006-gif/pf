@@ -42,6 +42,38 @@ const inputModalCancelBtn = document.getElementById('inputModalCancelBtn');
 const inputModalOkBtn = document.getElementById('inputModalOkBtn');
 let inputResolver = null;
 let cachedThreadsPayload = null;
+let lastRoomMessages = [];
+let chatSearchMatches = [];
+let chatSearchCursor = -1;
+let sseWasOffline = false;
+const DEFAULT_QUICK_PROMPTS = [
+  { label: '상태 확인', text: '지금 상태 간단히 알려줘' },
+  { label: '계속 진행', text: '계속 진행해줘' },
+  { label: '네', text: '네, 그대로 진행해줘' },
+  { label: '아니오', text: '아니오, 잠시 멈춰줘' },
+];
+const handoffBtn = document.getElementById('handoffBtn');
+const handoffModal = document.getElementById('handoffModal');
+const handoffList = document.getElementById('handoffList');
+const closeHandoffBtn = document.getElementById('closeHandoffBtn');
+const chatSearchBtn = document.getElementById('chatSearchBtn');
+const chatSearchBar = document.getElementById('chatSearchBar');
+const chatSearchInput = document.getElementById('chatSearchInput');
+const chatSearchCount = document.getElementById('chatSearchCount');
+const chatSearchPrevBtn = document.getElementById('chatSearchPrevBtn');
+const chatSearchNextBtn = document.getElementById('chatSearchNextBtn');
+const chatSearchCloseBtn = document.getElementById('chatSearchCloseBtn');
+const artifactsBtn = document.getElementById('artifactsBtn');
+const artifactsModal = document.getElementById('artifactsModal');
+const artifactsBody = document.getElementById('artifactsBody');
+const closeArtifactsBtn = document.getElementById('closeArtifactsBtn');
+const connBanner = document.getElementById('connBanner');
+const quickBar = document.getElementById('quickBar');
+const quickModal = document.getElementById('quickModal');
+const quickEditorInput = document.getElementById('quickEditorInput');
+const closeQuickBtn = document.getElementById('closeQuickBtn');
+const saveQuickBtn = document.getElementById('saveQuickBtn');
+const resetQuickBtn = document.getElementById('resetQuickBtn');
 
 const headerTitle = document.getElementById('headerTitle');
 const headerTabs = document.getElementById('headerTabs');
@@ -280,6 +312,17 @@ function showToast(title, body = '', kind = 'info') {
   showToast._t = setTimeout(() => { toastEl.classList.remove('show'); }, cleanBody ? 3600 : 2800);
 }
 
+function highlightCode(raw) {
+  const esc = escapeHtml(raw);
+  const tokenRe = /(\/\/[^\n]*|#[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|async|await|try|catch|class|import|export|from|default|new|def|elif|True|False|None|true|false|null|undefined)\b|\b\d+(?:\.\d+)?\b)/g;
+  return esc.replace(tokenRe, (m) => {
+    if (m.startsWith('//') || m.startsWith('#')) return `<span class="tok-com">${m}</span>`;
+    if (m.startsWith('&quot;') || m.startsWith('&#39;') || m.startsWith('`') || m.startsWith('"') || m.startsWith("'")) return `<span class="tok-str">${m}</span>`;
+    if (/^\d/.test(m)) return `<span class="tok-num">${m}</span>`;
+    return `<span class="tok-kw">${m}</span>`;
+  });
+}
+
 function renderMarkdown(raw) {
   const text = String(raw || '');
   const codeBlocks = [];
@@ -334,7 +377,7 @@ function renderMarkdown(raw) {
       closeList();
       const cb = codeBlocks[Number(cbMatch[1])];
       const encoded = encodeURIComponent(cb.code);
-      html += `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(cb.lang)}</span><button class="copy-btn" data-copy="${encoded}">복사</button></div><pre>${escapeHtml(cb.code)}</pre></div>`;
+      html += `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(cb.lang)}</span><button class="copy-btn" data-copy="${encoded}">복사</button></div><pre>${highlightCode(cb.code)}</pre></div>`;
       continue;
     }
     if (/^\s*[-*]\s+/.test(line)) {
@@ -679,6 +722,13 @@ function renderDashboard() {
       card.appendChild(bar);
     }
 
+    if (acc.busy && acc.statusText) {
+      const liveEl = document.createElement('div');
+      liveEl.className = 'card-live-step';
+      liveEl.textContent = acc.statusText;
+      card.appendChild(liveEl);
+    }
+
     if (acc.preview && acc.preview !== '대화 없음') {
       const prev = document.createElement('div');
       prev.className = 'preview';
@@ -892,6 +942,7 @@ function renderMessages(payload, forceScroll = false) {
   if (payload.accountId && payload.accountId !== currentId) return;
   const atBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 95;
   const msgs = payload.messages || [];
+  lastRoomMessages = msgs;
   const lastBotIdx = [...msgs].map((x) => x.role).lastIndexOf('assistant');
   const keys = msgs.map((m, i) => m.id || `m-${i}`);
 
@@ -1224,6 +1275,19 @@ async function refreshAllUsage() {
 function setConnectionStatus(state, text) {
   connDot.className = 'conn-dot ' + state;
   connStatus.textContent = serverVersion && state === 'online' ? `${text} · ${serverVersion}` : text;
+  if (connBanner) {
+    connBanner.classList.toggle('show', state === 'offline');
+  }
+  if (state === 'offline') {
+    sseWasOffline = true;
+  } else if (state === 'online' && sseWasOffline) {
+    sseWasOffline = false;
+    if (currentId) {
+      api(`/api/accounts/${encodeURIComponent(currentId)}/messages`)
+        .then((d) => renderMessages(d, false))
+        .catch(() => {});
+    }
+  }
 }
 
 function connectEvents() {
@@ -1329,17 +1393,38 @@ async function saveOptions(extra = {}) {
 
 function renderDiffHtml(status, diff) {
   let html = '';
-  if (status) html += `<span class="diff-hdr">바뀐 파일 목록</span>\n${escapeHtml(status)}\n\n`;
+  if (status) {
+    html += `<div class="info-card" style="margin-bottom:12px;"><div class="info-card-title">바뀐 파일 목록</div><div class="mono" style="font-size:11.5px;color:var(--text-secondary);">${escapeHtml(status)}</div></div>`;
+  }
   if (!diff) {
-    html += status ? '상세 텍스트 변경사항 없음' : '바뀐 파일이 없습니다.';
+    html += `<div style="font-size:13px;color:var(--muted);padding:8px 2px;">${status ? '상세 텍스트 변경사항 없음' : '바뀐 파일이 없습니다.'}</div>`;
     return html;
   }
-  for (const line of diff.split('\n')) {
-    const esc = escapeHtml(line);
-    if (line.startsWith('diff ') || line.startsWith('@@')) html += `<span class="diff-hdr">${esc}</span>`;
-    else if (line.startsWith('+') && !line.startsWith('+++')) html += `<span class="diff-add">${esc}</span>`;
-    else if (line.startsWith('-') && !line.startsWith('---')) html += `<span class="diff-del">${esc}</span>`;
-    else html += esc + '\n';
+  const chunks = diff.split(/(?=^diff --git )/m).filter((c) => c.trim());
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const chunk = chunks[idx];
+    const lines = chunk.split('\n');
+    const hdr = lines[0] || '';
+    const m = hdr.match(/b\/(.+)$/);
+    const fileName = m ? m[1] : `변경 파일 #${idx + 1}`;
+    let adds = 0;
+    let dels = 0;
+    const bodyHtml = lines.map((line) => {
+      const esc = escapeHtml(line);
+      if (line.startsWith('+') && !line.startsWith('+++')) { adds++; return `<span class="diff-add">${esc}</span>`; }
+      if (line.startsWith('-') && !line.startsWith('---')) { dels++; return `<span class="diff-del">${esc}</span>`; }
+      if (line.startsWith('diff ') || line.startsWith('@@')) return `<span class="diff-hdr">${esc}</span>`;
+      return esc + '\n';
+    }).join('');
+    html += `
+      <div class="diff-file-card${chunks.length > 3 && idx > 0 ? ' collapsed' : ''}">
+        <div class="diff-file-head" data-diff-toggle="1">
+          <span class="diff-file-name">${escapeHtml(fileName)}</span>
+          <span class="diff-stats"><span class="diff-stat-add">+${adds}</span><span class="diff-stat-del">-${dels}</span></span>
+        </div>
+        <div class="diff-file-body">${bodyHtml}</div>
+      </div>
+    `;
   }
   return html;
 }
@@ -1607,6 +1692,9 @@ diffBtn.onclick = async () => {
   try {
     const data = await api(`/api/accounts/${encodeURIComponent(currentId)}/diff`);
     diffBody.innerHTML = data.ok ? renderDiffHtml(data.status, data.diff) : escapeHtml(data.error || '불러올 수 없습니다.');
+    diffBody.querySelectorAll('[data-diff-toggle]').forEach((h) => {
+      h.onclick = () => h.parentElement.classList.toggle('collapsed');
+    });
   } catch (err) { diffBody.textContent = err.message; }
 };
 closeDiffBtn.onclick = () => closeModal(diffModal);
@@ -1851,7 +1939,7 @@ inputModalField.addEventListener('keydown', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    [threadsModal, settingsModal, powerModal, diffModal, usageModal].forEach((m) => {
+    [threadsModal, settingsModal, powerModal, diffModal, usageModal, handoffModal, artifactsModal, quickModal].forEach((m) => {
       if (m.classList.contains('open')) closeModal(m);
     });
     if (confirmModal.classList.contains('open')) resolveConfirm(false);
@@ -1879,5 +1967,225 @@ async function init() {
     }
   } catch {}
 }
+
+
+// Custom Quick Prompts
+function loadQuickPrompts() {
+  try {
+    const raw = localStorage.getItem('agy_remote_quick');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) return parsed;
+    }
+  } catch {}
+  return DEFAULT_QUICK_PROMPTS;
+}
+
+function renderQuickBar() {
+  if (!quickBar) return;
+  const list = loadQuickPrompts();
+  quickBar.innerHTML = '';
+  for (const item of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.label;
+    btn.onclick = () => sendText(item.text);
+    quickBar.appendChild(btn);
+  }
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'quick-edit-btn';
+  editBtn.textContent = '✎ 편집';
+  editBtn.onclick = () => {
+    quickEditorInput.value = loadQuickPrompts().map((q) => `${q.label} | ${q.text}`).join('\n');
+    openModal(quickModal);
+  };
+  quickBar.appendChild(editBtn);
+}
+if (closeQuickBtn) closeQuickBtn.onclick = () => closeModal(quickModal);
+if (quickModal) quickModal.onclick = (e) => { if (e.target === quickModal) closeModal(quickModal); };
+if (saveQuickBtn) {
+  saveQuickBtn.onclick = () => {
+    const rows = quickEditorInput.value.split('\n').map((l) => l.trim()).filter(Boolean);
+    const next = rows.map((line) => {
+      const parts = line.split('|');
+      if (parts.length >= 2) return { label: parts[0].trim(), text: parts.slice(1).join('|').trim() };
+      return { label: line.slice(0, 14), text: line };
+    }).filter((x) => x.label && x.text);
+    if (!next.length) return showToast('최소 1개 이상 입력해 주세요', '', 'warn');
+    localStorage.setItem('agy_remote_quick', JSON.stringify(next));
+    renderQuickBar();
+    closeModal(quickModal);
+    showToast('빠른 버튼 저장됨', `${next.length}개`, 'done');
+  };
+}
+if (resetQuickBtn) {
+  resetQuickBtn.onclick = () => {
+    localStorage.removeItem('agy_remote_quick');
+    quickEditorInput.value = DEFAULT_QUICK_PROMPTS.map((q) => `${q.label} | ${q.text}`).join('\n');
+    renderQuickBar();
+    showToast('기본값으로 복원됨', '', 'info');
+  };
+}
+
+// Handoff to another room
+function openHandoffModal() {
+  if (!currentId) return;
+  const others = accounts
+    .filter((a) => a.id !== currentId)
+    .sort((a, b) => {
+      const pa = (a.usage && a.usage.ok && a.usage.rows && a.usage.rows[0] && a.usage.rows[0].remainingPct) ?? -1;
+      const pb = (b.usage && b.usage.ok && b.usage.rows && b.usage.rows[0] && b.usage.rows[0].remainingPct) ?? -1;
+      return pb - pa;
+    });
+  if (!others.length) {
+    handoffList.innerHTML = '<div style="font-size:13px;color:var(--muted);">이어받을 다른 방이 없습니다.</div>';
+  } else {
+    handoffList.innerHTML = others.map((a) => {
+      const u = a.usage && a.usage.ok && a.usage.rows && a.usage.rows[0];
+      const pctTxt = u && u.remainingPct != null ? `${Math.round(u.remainingPct)}% 남음` : (a.busy ? '작업 중' : '대기');
+      return `
+        <div class="handoff-row">
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(a.name)}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(pctTxt)}${a.email ? ' · ' + escapeHtml(a.email) : ''}</div>
+          </div>
+          <div class="handoff-btns">
+            <button type="button" class="btn primary" style="padding:6px 12px;font-size:12px;" data-ho-id="${escapeHtml(a.id)}" ${a.busy ? 'disabled' : ''}>이어받기</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    handoffList.querySelectorAll('[data-ho-id]').forEach((btn) => {
+      btn.onclick = async () => {
+        const targetId = btn.getAttribute('data-ho-id');
+        btn.disabled = true;
+        try {
+          const r = await api(`/api/accounts/${encodeURIComponent(currentId)}/handoff`, {
+            method: 'POST',
+            body: JSON.stringify({ targetAccountId: targetId, limit: 6, autoSend: false }),
+          });
+          closeModal(handoffModal);
+          await openRoom(targetId);
+          if (r && r.promptText) {
+            inputEl.value = r.promptText;
+            inputEl.style.height = Math.min(Math.max(inputEl.scrollHeight, 40), 128) + 'px';
+            inputEl.focus();
+          }
+          showToast('대화 맥락 전달 완료', '보내기 버튼을 누르면 바로 이어갑니다', 'done');
+        } catch (err) {
+          showToast('바통 터치 실패', err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+  }
+  openModal(handoffModal);
+}
+if (handoffBtn) handoffBtn.onclick = openHandoffModal;
+if (closeHandoffBtn) closeHandoffBtn.onclick = () => closeModal(handoffModal);
+if (handoffModal) handoffModal.onclick = (e) => { if (e.target === handoffModal) closeModal(handoffModal); };
+
+// In-chat Search
+function clearChatSearchHits() {
+  chatEl.querySelectorAll('.msg.search-hit').forEach((el) => el.classList.remove('search-hit'));
+  chatSearchMatches = [];
+  chatSearchCursor = -1;
+  if (chatSearchCount) chatSearchCount.textContent = '';
+}
+function runChatSearch() {
+  clearChatSearchHits();
+  const q = (chatSearchInput.value || '').trim().toLowerCase();
+  if (!q) return;
+  const nodes = Array.from(chatEl.querySelectorAll('.msg'));
+  nodes.forEach((node) => {
+    if ((node.textContent || '').toLowerCase().includes(q)) {
+      chatSearchMatches.push(node);
+    }
+  });
+  if (!chatSearchMatches.length) {
+    chatSearchCount.textContent = '0/0';
+    return;
+  }
+  chatSearchCursor = chatSearchMatches.length - 1;
+  focusChatSearchMatch();
+}
+function focusChatSearchMatch() {
+  chatEl.querySelectorAll('.msg.search-hit').forEach((el) => el.classList.remove('search-hit'));
+  const target = chatSearchMatches[chatSearchCursor];
+  if (!target) return;
+  target.classList.add('search-hit');
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  chatSearchCount.textContent = `${chatSearchCursor + 1}/${chatSearchMatches.length}`;
+}
+if (chatSearchBtn) {
+  chatSearchBtn.onclick = () => {
+    const open = chatSearchBar.classList.toggle('open');
+    if (open) setTimeout(() => chatSearchInput.focus(), 40);
+    else clearChatSearchHits();
+  };
+}
+if (chatSearchCloseBtn) chatSearchCloseBtn.onclick = () => { chatSearchBar.classList.remove('open'); clearChatSearchHits(); };
+if (chatSearchInput) chatSearchInput.addEventListener('input', runChatSearch);
+if (chatSearchPrevBtn) chatSearchPrevBtn.onclick = () => {
+  if (!chatSearchMatches.length) return;
+  chatSearchCursor = (chatSearchCursor - 1 + chatSearchMatches.length) % chatSearchMatches.length;
+  focusChatSearchMatch();
+};
+if (chatSearchNextBtn) chatSearchNextBtn.onclick = () => {
+  if (!chatSearchMatches.length) return;
+  chatSearchCursor = (chatSearchCursor + 1) % chatSearchMatches.length;
+  focusChatSearchMatch();
+};
+
+// Code & File Artifacts Collector Modal
+function openArtifactsModal() {
+  const files = new Set();
+  const blocks = [];
+  for (const m of lastRoomMessages) {
+    if (m.role !== 'assistant' || !m.text) continue;
+    const fMatches = m.text.match(/\[[^\]]+\]\(file:\/\/([^\s)]+)\)/g) || [];
+    for (const fm of fMatches) {
+      const p = fm.match(/file:\/\/([^\s)]+)/);
+      if (p) {
+        let cp = p[1];
+        try { cp = decodeURIComponent(cp); } catch {}
+        files.add(cp);
+      }
+    }
+    const cRe = /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g;
+    let cm;
+    while ((cm = cRe.exec(m.text)) !== null) {
+      blocks.push({ lang: cm[1] || 'code', code: cm[2] });
+    }
+  }
+  let html = '';
+  if (files.size) {
+    html += '<div class="artifact-section-title">언급된 파일</div><div class="artifact-files">';
+    for (const fp of files) {
+      const name = fp.split(/[\\/]/).pop() || fp;
+      html += `<span class="file-chip" data-file-path="${encodeURIComponent(fp)}" title="${escapeHtml(fp)}">${escapeHtml(name)}</span>`;
+    }
+    html += '</div>';
+  }
+  if (blocks.length) {
+    html += `<div class="artifact-section-title">코드 블록 (${blocks.length}개)</div>`;
+    for (const b of blocks.slice(-20).reverse()) {
+      html += `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(b.lang)}</span><button class="copy-btn" data-copy="${encodeURIComponent(b.code)}">복사</button></div><pre>${highlightCode(b.code)}</pre></div>`;
+    }
+  }
+  if (!html) {
+    html = '<div style="font-size:13px;color:var(--muted);text-align:center;padding:24px 0;">이 대화에서 추출된 파일이나 코드 블록이 아직 없습니다.</div>';
+  }
+  artifactsBody.innerHTML = html;
+  bindBubbleInteractive(artifactsBody);
+  openModal(artifactsModal);
+}
+if (artifactsBtn) artifactsBtn.onclick = openArtifactsModal;
+if (closeArtifactsBtn) closeArtifactsBtn.onclick = () => closeModal(artifactsModal);
+if (artifactsModal) artifactsModal.onclick = (e) => { if (e.target === artifactsModal) closeModal(artifactsModal); };
+
+renderQuickBar();
 
 init();

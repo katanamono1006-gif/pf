@@ -1374,6 +1374,74 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    const handoffMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/handoff$/);
+    if (req.method === 'POST' && handoffMatch) {
+      const accId = decodeURIComponent(handoffMatch[1]);
+      const srcAcc = currentConfig.accounts.find((a) => a.id === accId);
+      if (!srcAcc) return sendJson(res, 404, { error: '원본 방을 찾을 수 없습니다.' });
+      try {
+        const body = await readBody(req);
+        const targetId = String(body.targetAccountId || '').trim();
+        const dstAcc = currentConfig.accounts.find((a) => a.id === targetId);
+        if (!dstAcc) return sendJson(res, 404, { error: '대상 방을 찾을 수 없습니다.' });
+        if (dstAcc.id === srcAcc.id) return sendJson(res, 400, { error: '다른 방을 선택해 주세요.' });
+
+        const srcSession = getSession(srcAcc);
+        const srcThread = getActiveThread(srcSession);
+        const dstSession = getSession(dstAcc);
+        if (dstSession.busy) return sendJson(res, 409, { error: '대상 방이 현재 작업 중입니다.' });
+
+        const limit = Math.min(12, Math.max(2, Number(body.limit) || 6));
+        const recent = (srcThread.messages || [])
+          .filter((m) => m.role === 'user' || m.role === 'assistant')
+          .slice(-limit)
+          .map((m) => `[${m.role === 'user' ? '사용자' : '이전 답변'}] ${String(m.text || '').trim().slice(0, 700)}`)
+          .join('\n\n');
+
+        const promptText = recent
+          ? `[${srcAcc.name}에서 이어받은 대화 · "${srcThread.title}"]\n아래는 직전 대화 맥락입니다. 이 내용을 바탕으로 이어서 도와주세요.\n\n${recent}`
+          : `[${srcAcc.name}에서 이어받은 대화 · "${srcThread.title}"] 이어서 도와주세요.`;
+
+        const autoSend = Boolean(body.autoSend);
+        const nt = makeThread(`[이어받기] ${srcThread.title}`.slice(0, 36));
+        nt.messages.push({
+          id: `${Date.now()}-handoff-sys`,
+          role: 'system',
+          text: `${srcAcc.name}의 대화 맥락(${Math.min(limit, (srcThread.messages || []).filter((m) => m.role !== 'system').length)}개 메시지)을 이어받았습니다.`,
+          time: nowTime(),
+        });
+        dstSession.threads.unshift(nt);
+        dstSession.activeThreadId = nt.id;
+        dstSession.lastStatus = 'idle';
+        dstSession.statusText = '대기';
+
+        if (autoSend) {
+          nt.messages.push({
+            id: `${Date.now()}-user-handoff`,
+            role: 'user',
+            text: promptText,
+            time: nowTime(),
+          });
+          saveSessionsSoon();
+          emitState();
+          emitMessages(dstAcc.id);
+          if (dstAcc.mode === 'cli') {
+            runCliReply(dstAcc, dstSession, nt, promptText);
+          } else {
+            runDemoReply(dstAcc, dstSession, nt, promptText);
+          }
+          return sendJson(res, 200, { ok: true, targetAccountId: dstAcc.id, threadId: nt.id, sent: true });
+        }
+
+        saveSessionsSoon();
+        emitState();
+        emitMessages(dstAcc.id);
+        return sendJson(res, 200, { ok: true, targetAccountId: dstAcc.id, threadId: nt.id, sent: false, promptText });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
     const diffMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/diff$/);
     if (req.method === 'GET' && diffMatch) {
       const accId = decodeURIComponent(diffMatch[1]);

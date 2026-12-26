@@ -104,6 +104,17 @@
         </div>
         <span class="pill" id="sandboxPill" style="cursor:pointer;" title="샌드박스 모드 (--sandbox)">샌드박스 OFF</span>
         <span class="pill warn" id="skipPermPill" style="display:none;">자동승인 ON</span>
+        <button type="button" class="pill" id="handoffBtn" style="cursor:pointer;" title="다른 방으로 대화 이어받기">↪ 바통 터치</button>
+        <button type="button" class="pill" id="chatSearchBtn" style="cursor:pointer;" title="현재 대화 검색">⌕ 검색</button>
+        <button type="button" class="pill" id="artifactsBtn" style="cursor:pointer;" title="코드·파일 모아보기">{} 모아보기</button>
+      </div>
+      <div class="conn-banner" id="connBanner">연결이 끊어졌습니다. 재연결 중...</div>
+      <div class="chat-search-bar" id="chatSearchBar">
+        <input type="text" id="chatSearchInput" placeholder="현재 대화에서 검색..." autocomplete="off" />
+        <span class="chat-search-count" id="chatSearchCount"></span>
+        <button type="button" class="btn subtle" id="chatSearchPrevBtn" style="padding:4px 8px;font-size:12px;">▲</button>
+        <button type="button" class="btn subtle" id="chatSearchNextBtn" style="padding:4px 8px;font-size:12px;">▼</button>
+        <button type="button" class="btn" id="chatSearchCloseBtn" style="padding:4px 8px;font-size:12px;">닫기</button>
       </div>
 
       <div class="chat-stage">
@@ -129,12 +140,7 @@
           </div>
         </div>
         <div class="attach-bar" id="attachBar"></div>
-        <div class="quick">
-          <button data-quick="지금 상태 간단히 알려줘">상태 확인</button>
-          <button data-quick="계속 진행해줘">계속 진행</button>
-          <button data-quick="네, 그대로 진행해줘">네</button>
-          <button data-quick="아니오, 잠시 멈춰줘">아니오</button>
-        </div>
+        <div class="quick" id="quickBar"></div>
         <div class="composer">
           <input type="file" id="attachInput" multiple style="display:none;" accept="image/*,.txt,.md,.json,.js,.ts,.py,.log,.csv,.pdf" />
           <button type="button" class="attach-btn" id="attachBtn" title="이미지/파일 첨부" aria-label="파일 첨부">
@@ -321,6 +327,51 @@
       <div class="confirm-actions">
         <button type="button" class="btn subtle" id="inputModalCancelBtn">취소</button>
         <button type="button" class="btn primary" id="inputModalOkBtn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Handoff Modal -->
+  <div class="modal-bg" id="handoffModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>다른 방으로 바통 터치</strong>
+        <button class="btn" id="closeHandoffBtn">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.5;">
+          현재 대화의 최근 맥락을 선택한 방으로 넘겨 이어서 작업합니다. 남은 사용량이 많은 방을 골라보세요.
+        </div>
+        <div id="handoffList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Code & File Artifacts Modal -->
+  <div class="modal-bg" id="artifactsModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>코드 · 파일 모아보기</strong>
+        <button class="btn" id="closeArtifactsBtn">닫기</button>
+      </div>
+      <div class="modal-body" id="artifactsBody"></div>
+    </div>
+  </div>
+
+  <!-- Quick Prompts Editor Modal -->
+  <div class="modal-bg" id="quickModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>빠른 버튼 편집</strong>
+        <button class="btn" id="closeQuickBtn">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">한 줄에 하나씩 <code>버튼이름 | 보낼 내용</code> 형식으로 입력하세요.</div>
+        <textarea id="quickEditorInput" class="quick-editor-area" rows="6"></textarea>
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;">
+          <button type="button" class="btn subtle" id="resetQuickBtn">기본값 복원</button>
+          <button type="button" class="btn primary" id="saveQuickBtn">저장</button>
+        </div>
       </div>
     </div>
   </div>
