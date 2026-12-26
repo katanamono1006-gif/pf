@@ -1009,13 +1009,14 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
           const showToolTag = st.toolName && st.toolName !== st.name;
           const isNotice = st.type === 'system_message' || st.type === 'error_message' || st.name === '시스템 알림' || st.name === '오류 알림';
           const fallbackDetail = !st.detail && isNotice
-            ? (st.full ? '눌러서 원본 JSON 확인' : '저장된 상세 내용 없음 (이전 기록 또는 CLI 미전달)')
+            ? (st.full && st.full.trim() !== (st.detail || '').trim() ? '눌러서 원본 JSON 확인' : 'CLI가 본문 없이 알림 이벤트만 보냄')
             : '';
           const displayDetail = st.detail || fallbackDetail;
+          const showFull = Boolean(st.full && st.full.trim() && st.full.trim() !== (st.detail || '').trim());
           const durText = totalDur != null
             ? (totalDur >= 60 ? `${Math.floor(totalDur / 60)}m ${Math.round(totalDur % 60)}s` : `${totalDur.toFixed(1)}s`)
             : '';
-          if (st.full) row.classList.add('has-full');
+          if (showFull) row.classList.add('has-full');
           row.innerHTML = `
             <span class="p-dot ${stCls}"></span>
             <div style="min-width:0;flex:1;">
@@ -1028,10 +1029,10 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
                 ${durText ? `<span class="p-dur">${escapeHtml(durText)}</span>` : ''}
               </div>
               ${displayDetail ? `<div class="p-detail${fallbackDetail ? ' muted' : ''}">${escapeHtml(displayDetail)}</div>` : ''}
-              ${st.full ? `<div class="p-full${st.isThought ? ' thought' : ''}"><button type="button" class="p-copy-btn">복사</button>${escapeHtml(st.full)}</div>` : ''}
+              ${showFull ? `<div class="p-full${st.isThought ? ' thought' : ''}"><button type="button" class="p-copy-btn">복사</button>${escapeHtml(st.full)}</div>` : ''}
             </div>
           `;
-          if (st.full) {
+          if (showFull) {
             row.title = '눌러서 상세 내용 열기/닫기';
             row.onclick = (e) => {
               if (e.target.closest('.p-copy-btn')) return;

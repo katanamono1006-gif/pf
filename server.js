@@ -847,7 +847,7 @@ function runCliReply(account, session, thread, text) {
         }
 
         const isErrorStep = su.step_type === 'error_message' || su.state === 'ERROR';
-        if (isErrorStep && detail && !isRetry) {
+        if (isErrorStep && detail && !isRetry && !detail.trim().startsWith('{')) {
           const prefix = su.step_type === 'error_message' ? '[오류]' : `[${label}]`;
           botMsg.text += (botMsg.text ? '\n' : '') + `${prefix} ${detail}`;
         }
