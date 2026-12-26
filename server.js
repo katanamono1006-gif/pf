@@ -14,6 +14,7 @@ const {
 const {
   formatStepLabel,
   extractStepDetail,
+  extractStepFullDetail,
   runCliSubcommand,
   parseCliConversations,
   fetchAccountUsage,
@@ -778,6 +779,8 @@ function runCliReply(account, session, thread, text) {
         }
       } else if (su.step_type && su.step_type !== 'user_input') {
         const detail = extractStepDetail(su);
+        const fullDetail = extractStepFullDetail(su);
+        const isThought = su.step_type === 'thinking' || su.step_type === 'agent_thought';
         const label = formatStepLabel(su.step_type, su.tool_name, detail);
         const isRetry = su.step_type === 'error_message' && /retry|retrying|429|503|overload|rate.?limit|quota|temporar|backoff|재시도/i.test(detail || '');
         const stState = su.state === 'DONE'
@@ -790,8 +793,18 @@ function runCliReply(account, session, thread, text) {
           existing.name = label;
           existing.state = stState;
           if (detail) existing.detail = detail;
+          if (fullDetail) {
+            if (isThought && su.text_delta && typeof su.text_delta === 'string') {
+              existing.full = ((existing.full || '') + su.text_delta).slice(0, 2500);
+            } else {
+              existing.full = fullDetail;
+            }
+          }
         } else {
-          botMsg.steps.push({ id: stepId, name: label, detail, state: stState });
+          const item = { id: stepId, name: label, detail, state: stState };
+          if (fullDetail) item.full = fullDetail;
+          if (isThought) item.isThought = true;
+          botMsg.steps.push(item);
         }
 
         if (isRetry) {

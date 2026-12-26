@@ -46,6 +46,7 @@ let lastRoomMessages = [];
 let chatSearchMatches = [];
 let chatSearchCursor = -1;
 let sseWasOffline = false;
+let verboseSteps = localStorage.getItem('agy_remote_verbose') === '1';
 const DEFAULT_QUICK_PROMPTS = [
   { label: '상태 확인', text: '지금 상태 간단히 알려줘' },
   { label: '계속 진행', text: '계속 진행해줘' },
@@ -931,9 +932,16 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
     head.innerHTML = `
       ${isLiveBot ? '<span class="progress-spinner"></span>' : '<span class="p-dot" style="margin-top:0;"></span>'}
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(titleTxt)}</span>
-      ${steps.length ? '<span class="progress-chevron">▾</span>' : ''}
+      ${steps.length ? `<button type="button" class="p-toggle-badge${verboseSteps ? ' active' : ''}" data-ctrl-o="1" title="Ctrl+O로 전체 생각·도구 상세 토글">${verboseSteps ? '상세 ON' : 'Ctrl+O'}</button><span class="progress-chevron">▾</span>` : ''}
     `;
     if (steps.length) {
+      const voBtn = head.querySelector('[data-ctrl-o]');
+      if (voBtn) {
+        voBtn.onclick = (e) => {
+          e.stopPropagation();
+          toggleVerboseSteps();
+        };
+      }
       head.onclick = () => {
         if (expandedProgressIds.has(pId)) expandedProgressIds.delete(pId);
         else expandedProgressIds.add(pId);
@@ -972,6 +980,7 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
             <div style="min-width:0;">
               <span class="p-name">${escapeHtml(st.name || '')}</span>
               ${st.detail ? `<div class="p-detail">${escapeHtml(st.detail)}</div>` : ''}
+              ${st.full ? `<div class="p-full${st.isThought ? ' thought' : ''}">${escapeHtml(st.full)}</div>` : ''}
             </div>
           `;
         }
@@ -2048,7 +2057,28 @@ inputModalField.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); resolveInput(inputModalField.value); }
 });
 
+function applyVerboseSteps() {
+  if (appRoot) appRoot.classList.toggle('verbose-steps', verboseSteps);
+  document.querySelectorAll('[data-ctrl-o]').forEach((b) => {
+    b.classList.toggle('active', verboseSteps);
+    b.textContent = verboseSteps ? '상세 ON' : 'Ctrl+O';
+  });
+}
+
+function toggleVerboseSteps() {
+  verboseSteps = !verboseSteps;
+  localStorage.setItem('agy_remote_verbose', verboseSteps ? '1' : '0');
+  applyVerboseSteps();
+  showToast(verboseSteps ? '생각·도구 상세 보기 ON' : '생각·도구 상세 보기 OFF', 'Ctrl+O로 언제든 전환', 'info');
+}
+
 document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o' && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    toggleVerboseSteps();
+    return;
+  }
+
   if (e.key === 'Escape') {
     [threadsModal, settingsModal, powerModal, diffModal, usageModal, handoffModal, artifactsModal, quickModal].forEach((m) => {
       if (m.classList.contains('open')) closeModal(m);
@@ -2060,6 +2090,7 @@ document.addEventListener('keydown', (e) => {
 
 async function init() {
   applyTheme(theme);
+  applyVerboseSteps();
   updateNotifyBtn();
   startTicker();
   try {

@@ -1686,3 +1686,53 @@ textarea {
 .agy-err-raw.open {
   display: block;
 }
+
+/* Ctrl+O Verbose Thinking / Tool Details */
+.p-toggle-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(120, 120, 128, 0.16);
+  border: 0.5px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.p-toggle-badge.active {
+  color: var(--accent);
+  border-color: rgba(10, 132, 255, 0.38);
+  background: var(--accent-soft);
+}
+.p-full {
+  display: none;
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--code-bg);
+  border: 0.5px solid var(--border);
+  color: #d1d1d6;
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.p-full.thought {
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: rgba(94, 92, 230, 0.10);
+  border-color: rgba(94, 92, 230, 0.28);
+}
+.app.verbose-steps .p-full {
+  display: block;
+}
+.app.verbose-steps .progress-card.collapsed .progress-list {
+  display: flex;
+}
+.app.verbose-steps .progress-card.collapsed .progress-chevron {
+  transform: rotate(180deg);
+}
