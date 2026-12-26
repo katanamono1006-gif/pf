@@ -1802,6 +1802,46 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, deployJob);
     }
 
+    if (req.method === 'POST' && pathname === '/api/deploy/stop') {
+      if (!deployJob.running) {
+        return sendJson(res, 200, { ok: true, status: deployJob.status });
+      }
+      deployCancelRequested = true;
+      appendDeployLog('[STOP] 사용자 요청으로 빌드·설치를 중지합니다...');
+      if (activeDeployChild && activeDeployChild.pid) {
+        try {
+          if (process.platform === 'win32') {
+            spawn('taskkill', ['/pid', String(activeDeployChild.pid), '/T', '/F'], { shell: false, windowsHide: true });
+          } else {
+            activeDeployChild.kill('SIGTERM');
+          }
+        } catch (err) {
+          appendDeployLog(`[STOP ERROR] ${err.message}`);
+        }
+      }
+      return sendJson(res, 200, { ok: true, job: deployJob });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/deploy/quick') {
+      if (deployJob.running) {
+        return sendJson(res, 409, { error: '이미 빌드·설치가 진행 중입니다.' });
+      }
+      const qDir = String(new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams.get('dir') || process.env.DEPLOY_PROJECT_DIR || 'D:\\project_tku').trim();
+      const qBranch = String(new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams.get('branch') || 'dev').trim();
+      const qPkg = String(new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams.get('pkg') || 'com.tku.play').trim();
+      if (!qDir || !fs.existsSync(qDir) || !fs.statSync(qDir).isDirectory()) {
+        return sendJson(res, 400, { error: '유효한 프로젝트 폴더 경로를 찾을 수 없습니다.' });
+      }
+      if (!/^[a-zA-Z0-9._\-/]+$/.test(qBranch)) {
+        return sendJson(res, 400, { error: '유효하지 않은 브랜치 이름입니다.' });
+      }
+      if (qPkg && !/^[a-zA-Z][a-zA-Z0-9_.]*$/.test(qPkg)) {
+        return sendJson(res, 400, { error: '유효하지 않은 패키지 이름입니다.' });
+      }
+      startDeployJob({ projectDir: qDir, branch: qBranch, packageName: qPkg });
+      return sendJson(res, 202, { ok: true, job: deployJob });
+    }
+
     if (req.method === 'POST' && pathname === '/api/deploy') {
       if (deployJob.running) {
         return sendJson(res, 409, { error: '이미 빌드·설치가 진행 중입니다.' });
@@ -1979,6 +2019,9 @@ function warmUpAllCliServers() {
 }
 
 
+let activeDeployChild = null;
+let deployCancelRequested = false;
+
 const deployJob = {
   running: false,
   status: 'idle',
@@ -2015,17 +2058,23 @@ function runStepCmd(cmd, args, cwd) {
   return new Promise((resolve) => {
     appendDeployLog(`> ${cmd} ${args.join(' ')}`);
     const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true });
+    activeDeployChild = child;
     child.stdout.on('data', (d) => appendDeployLog(d.toString('utf8')));
     child.stderr.on('data', (d) => appendDeployLog(d.toString('utf8')));
     child.on('error', (err) => {
+      if (activeDeployChild === child) activeDeployChild = null;
       appendDeployLog(`[ERROR] ${err.message}`);
       resolve(-1);
     });
-    child.on('close', (code) => resolve(code ?? -1));
+    child.on('close', (code) => {
+      if (activeDeployChild === child) activeDeployChild = null;
+      resolve(code ?? -1);
+    });
   });
 }
 
 async function startDeployJob({ projectDir, branch, packageName }) {
+  deployCancelRequested = false;
   deployJob.running = true;
   deployJob.status = 'running';
   deployJob.startedAt = new Date().toISOString();
@@ -2065,10 +2114,18 @@ async function startDeployJob({ projectDir, branch, packageName }) {
     deployJob.exitCode = 0;
     appendDeployLog('[DONE] 빌드·설치 완료!');
   } catch (err) {
-    deployJob.status = 'failed';
-    deployJob.exitCode = 1;
-    appendDeployLog(`[FAILED] ${err.message}`);
+    if (deployCancelRequested) {
+      deployJob.status = 'cancelled';
+      deployJob.exitCode = -2;
+      appendDeployLog('[CANCELLED] 빌드·설치가 중지되었습니다.');
+    } else {
+      deployJob.status = 'failed';
+      deployJob.exitCode = 1;
+      appendDeployLog(`[FAILED] ${err.message}`);
+    }
   } finally {
+    activeDeployChild = null;
+    deployCancelRequested = false;
     deployJob.running = false;
     deployJob.endedAt = new Date().toISOString();
   }

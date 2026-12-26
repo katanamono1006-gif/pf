@@ -2574,6 +2574,10 @@ function renderDeployState(job) {
       deployBtn.style.color = '';
     }
   }
+  const deployStopBtnEl = document.getElementById('deployStopBtn');
+  if (deployStopBtnEl) {
+    deployStopBtnEl.style.display = job.running ? 'inline-flex' : 'none';
+  }
   const logText = (job.log || []).join('\n');
   deployLogBox.textContent = logText || (job.running ? 'PC에서 작업을 시작하는 중...' : '(로그 없음)');
   deployLogBox.scrollTop = deployLogBox.scrollHeight;
@@ -2684,3 +2688,52 @@ if (copyDeployLogBtn && deployLogBox) {
 }
 
 if (deployBtn) { pollDeployOnce().then(() => { if (deployStartBtn && deployStartBtn.disabled) startDeployPolling(); }); }
+
+
+const deployStopBtn = document.getElementById('deployStopBtn');
+if (deployStopBtn) {
+  deployStopBtn.onclick = async () => {
+    deployStopBtn.disabled = true;
+    try {
+      await api('/api/deploy/stop', { method: 'POST' });
+      showToast('중지 요청됨', '현재 실행 중인 단계를 멈추는 중...', 'info');
+      pollDeployOnce();
+    } catch (err) {
+      showToast('중지 실패', err.message, 'error');
+    } finally {
+      deployStopBtn.disabled = false;
+    }
+  };
+}
+
+const copyDeployErrBtn = document.getElementById('copyDeployErrBtn');
+if (copyDeployErrBtn && deployLogBox) {
+  copyDeployErrBtn.onclick = async () => {
+    const raw = (deployLogBox.textContent || '').trim();
+    if (!raw || raw === '(로그 없음)') {
+      showToast('복사할 내용 없음', '아직 빌드 로그가 없어', 'error');
+      return;
+    }
+    const lines = raw.split('\n');
+    const hits = lines.filter((l) => /^e:\s|\[FAILED\]|\[ERROR\]|FAILURE:|Exception|Error:|Unresolved reference|compileDebugKotlin FAILED/i.test(l));
+    const text = hits.length ? hits.join('\n') : lines.slice(-25).join('\n');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('에러 복사 완료', hits.length ? `핵심 ${hits.length}줄 복사됨` : '마지막 25줄 복사됨', 'info');
+    } catch (_) {
+      showToast('복사 실패', '로그를 직접 길게 눌러 복사해 줘', 'error');
+    }
+  };
+}
