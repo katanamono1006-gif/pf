@@ -927,9 +927,14 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
 
     const head = document.createElement('div');
     head.className = 'progress-head';
-    const titleTxt = isLiveBot
-      ? (payload.statusText || '작업 중...')
-      : `도구 ${steps.length}개 실행됨`;
+    let titleTxt = payload.statusText || '작업 중...';
+    if (!isLiveBot) {
+      const sysCnt = steps.filter((s) => s && typeof s === 'object' && (s.type === 'system_message' || s.type === 'error_message')).length;
+      const toolCnt = steps.length - sysCnt;
+      if (sysCnt && toolCnt) titleTxt = `도구 ${toolCnt}개 · 알림 ${sysCnt}개`;
+      else if (sysCnt) titleTxt = `알림 ${sysCnt}개`;
+      else titleTxt = `도구 ${steps.length}개 실행됨`;
+    }
     head.innerHTML = `
       ${isLiveBot ? '<span class="progress-spinner"></span>' : '<span class="p-dot" style="margin-top:0;"></span>'}
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(titleTxt)}</span>
@@ -976,14 +981,31 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
           const stCls = st.state === 'RUNNING'
             ? 'running'
             : (st.state === 'RETRY' ? 'retry' : (st.state === 'ERROR' ? 'error' : ''));
+          const showToolTag = st.toolName && st.toolName !== st.name;
+          const isNotice = st.type === 'system_message' || st.type === 'error_message' || st.name === '시스템 알림' || st.name === '오류 알림';
+          const fallbackDetail = !st.detail && isNotice
+            ? 'CLI에서 별도 설명 없이 전달됨 · 눌러서/상세 ON으로 확인'
+            : '';
+          const displayDetail = st.detail || fallbackDetail;
+          if (st.full) row.classList.add('has-full');
           row.innerHTML = `
             <span class="p-dot ${stCls}"></span>
-            <div style="min-width:0;">
-              <span class="p-name">${escapeHtml(st.name || '')}</span>
-              ${st.detail ? `<div class="p-detail">${escapeHtml(st.detail)}</div>` : ''}
+            <div style="min-width:0;flex:1;">
+              <span class="p-name-line">
+                <span class="p-name">${escapeHtml(st.name || '')}</span>
+                ${showToolTag ? `<span class="p-tool-tag">${escapeHtml(st.toolName)}</span>` : ''}
+              </span>
+              ${displayDetail ? `<div class="p-detail${fallbackDetail ? ' muted' : ''}">${escapeHtml(displayDetail)}</div>` : ''}
               ${st.full ? `<div class="p-full${st.isThought ? ' thought' : ''}">${escapeHtml(st.full)}</div>` : ''}
             </div>
           `;
+          if (st.full) {
+            row.title = '눌러서 상세 내용 열기/닫기';
+            row.onclick = (e) => {
+              e.stopPropagation();
+              row.classList.toggle('open');
+            };
+          }
         }
         list.appendChild(row);
       }

@@ -1736,3 +1736,30 @@ textarea {
 .app.verbose-steps .progress-card.collapsed .progress-chevron {
   transform: rotate(180deg);
 }
+
+.p-name-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.p-tool-tag {
+  font-family: "SF Mono", ui-monospace, Consolas, monospace;
+  font-size: 9.5px;
+  color: var(--muted);
+  background: rgba(120, 120, 128, 0.14);
+  border: 0.5px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  line-height: 1.3;
+}
+.p-detail.muted {
+  color: var(--muted);
+  font-style: italic;
+}
+.progress-row.has-full {
+  cursor: pointer;
+}
+.progress-row.open .p-full {
+  display: block;
+}

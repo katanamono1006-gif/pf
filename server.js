@@ -821,6 +821,8 @@ function runCliReply(account, session, thread, text) {
           }
         } else {
           const item = { id: stepId, name: label, detail, state: stState };
+          if (su.tool_name) item.toolName = String(su.tool_name);
+          if (su.step_type) item.type = String(su.step_type);
           if (fullDetail) item.full = fullDetail;
           if (isThought) item.isThought = true;
           botMsg.steps.push(item);
