@@ -2530,3 +2530,124 @@ if (bcSendBtn && bcList && bcPromptInput) {
     }
   };
 }
+
+
+// ---------- Remote Build & ADB Install ----------
+const deployBtn = $('deployBtn');
+const deployModal = $('deployModal');
+const closeDeployBtn = $('closeDeployBtn');
+const deployDirInput = $('deployDirInput');
+const deployBranchInput = $('deployBranchInput');
+const deployPkgInput = $('deployPkgInput');
+const deployStatusText = $('deployStatusText');
+const deployLogBox = $('deployLogBox');
+const deployStartBtn = $('deployStartBtn');
+let deployPollTimer = null;
+
+function renderDeployState(job) {
+  if (!job) return;
+  const labelMap = {
+    idle: '대기 중',
+    running: '진행 중...',
+    success: '완료 ✓',
+    failed: '실패 ✕',
+  };
+  deployStatusText.textContent = labelMap[job.status] || job.status;
+  deployStartBtn.disabled = !!job.running;
+  deployStartBtn.textContent = job.running ? '빌드·설치 진행 중...' : 'pull → 빌드 → 설치 시작';
+  deployLogBox.textContent = (job.log || []).join('\n') || '(로그 없음)';
+  deployLogBox.scrollTop = deployLogBox.scrollHeight;
+}
+
+async function pollDeployOnce() {
+  try {
+    const job = await api('/api/deploy');
+    renderDeployState(job);
+    if (!job.running && deployPollTimer) {
+      clearInterval(deployPollTimer);
+      deployPollTimer = null;
+      if (job.status === 'success') {
+        showToast('빌드·설치 완료', `${job.branch} 반영 끝!`, 'info');
+      } else if (job.status === 'failed') {
+        showToast('빌드·설치 실패', '로그를 확인해 줘', 'error');
+      }
+    }
+  } catch (_) {}
+}
+
+function startDeployPolling() {
+  if (deployPollTimer) return;
+  deployPollTimer = setInterval(pollDeployOnce, 1500);
+}
+
+if (deployBtn && deployModal) {
+  deployDirInput.value = localStorage.getItem('pf_deploy_dir') || '';
+  deployBranchInput.value = localStorage.getItem('pf_deploy_branch') || 'dev';
+  deployPkgInput.value = localStorage.getItem('pf_deploy_pkg') || '';
+
+  deployBtn.onclick = () => {
+    openModal(deployModal);
+    pollDeployOnce().then((_) => startDeployPolling());
+  };
+  closeDeployBtn.onclick = () => {
+    closeModal(deployModal);
+    if (deployPollTimer) {
+      clearInterval(deployPollTimer);
+      deployPollTimer = null;
+    }
+  };
+  deployStartBtn.onclick = async () => {
+    const projectDir = deployDirInput.value.trim();
+    const branch = deployBranchInput.value.trim() || 'dev';
+    const packageName = deployPkgInput.value.trim();
+    if (!projectDir) {
+      showToast('경로 필요', 'PC 프로젝트 경로를 입력해 줘 (예: D:\\project_tku)', 'error');
+      return;
+    }
+    localStorage.setItem('pf_deploy_dir', projectDir);
+    localStorage.setItem('pf_deploy_branch', branch);
+    localStorage.setItem('pf_deploy_pkg', packageName);
+    deployStartBtn.disabled = true;
+    try {
+      const res = await api('/api/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectDir, branch, packageName }),
+      });
+      renderDeployState(res.job);
+      startDeployPolling();
+    } catch (err) {
+      showToast('시작 실패', err.message, 'error');
+      deployStartBtn.disabled = false;
+    }
+  };
+}
+
+
+const copyDeployLogBtn = $('copyDeployLogBtn');
+if (copyDeployLogBtn && deployLogBox) {
+  copyDeployLogBtn.onclick = async () => {
+    const text = (deployLogBox.textContent || '').trim();
+    if (!text || text === '(로그 없음)') {
+      showToast('복사할 내용 없음', '아직 빌드 로그가 없어', 'error');
+      return;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('복사 완료', '에러 로그를 클립보드에 복사했어', 'info');
+    } catch (err) {
+      showToast('복사 실패', err.message, 'error');
+    }
+  };
+}

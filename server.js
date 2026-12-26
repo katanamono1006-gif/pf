@@ -1797,6 +1797,32 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+
+    if (req.method === 'GET' && pathname === '/api/deploy') {
+      return sendJson(res, 200, deployJob);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/deploy') {
+      if (deployJob.running) {
+        return sendJson(res, 409, { error: '이미 빌드·설치가 진행 중입니다.' });
+      }
+      const body = await readJsonBody(req);
+      const rawDir = String(body.projectDir || process.env.DEPLOY_PROJECT_DIR || '').trim();
+      const branch = String(body.branch || 'dev').trim();
+      const pkg = String(body.packageName || '').trim();
+      if (!rawDir || !fs.existsSync(rawDir) || !fs.statSync(rawDir).isDirectory()) {
+        return sendJson(res, 400, { error: '유효한 프로젝트 폴더 경로를 입력해 주세요.' });
+      }
+      if (!/^[a-zA-Z0-9._\-/]+$/.test(branch)) {
+        return sendJson(res, 400, { error: '유효하지 않은 브랜치 이름입니다.' });
+      }
+      if (pkg && !/^[a-zA-Z][a-zA-Z0-9_.]*$/.test(pkg)) {
+        return sendJson(res, 400, { error: '유효하지 않은 패키지 이름입니다.' });
+      }
+      startDeployJob({ projectDir: rawDir, branch, packageName: pkg });
+      return sendJson(res, 202, { ok: true, job: deployJob });
+    }
+
     if (req.method === 'GET' && pathname === '/api/system') {
       const nets = os.networkInterfaces();
       const interfaces = [];
@@ -1949,6 +1975,102 @@ function warmUpAllCliServers() {
     if (acc.mode === 'cli') {
       warmUpCliServer(acc).catch(() => {});
     }
+  }
+}
+
+
+const deployJob = {
+  running: false,
+  status: 'idle',
+  startedAt: null,
+  endedAt: null,
+  branch: 'dev',
+  projectDir: '',
+  packageName: '',
+  exitCode: null,
+  log: [],
+};
+
+function appendDeployLog(line) {
+  const clean = String(line || '').replace(/\r/g, '');
+  if (!clean) return;
+  for (const part of clean.split('\n')) {
+    if (!part) continue;
+    deployJob.log.push(part);
+  }
+  if (deployJob.log.length > 200) {
+    deployJob.log = deployJob.log.slice(-200);
+  }
+}
+
+function resolveAdbBinary() {
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    const sdkAdb = path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk', 'platform-tools', 'adb.exe');
+    if (fs.existsSync(sdkAdb)) return sdkAdb;
+  }
+  return 'adb';
+}
+
+function runStepCmd(cmd, args, cwd) {
+  return new Promise((resolve) => {
+    appendDeployLog(`> ${cmd} ${args.join(' ')}`);
+    const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true });
+    child.stdout.on('data', (d) => appendDeployLog(d.toString('utf8')));
+    child.stderr.on('data', (d) => appendDeployLog(d.toString('utf8')));
+    child.on('error', (err) => {
+      appendDeployLog(`[ERROR] ${err.message}`);
+      resolve(-1);
+    });
+    child.on('close', (code) => resolve(code ?? -1));
+  });
+}
+
+async function startDeployJob({ projectDir, branch, packageName }) {
+  deployJob.running = true;
+  deployJob.status = 'running';
+  deployJob.startedAt = new Date().toISOString();
+  deployJob.endedAt = null;
+  deployJob.branch = branch;
+  deployJob.projectDir = projectDir;
+  deployJob.packageName = packageName;
+  deployJob.exitCode = null;
+  deployJob.log = [`[START] ${branch} @ ${projectDir}`];
+
+  try {
+    let code = await runStepCmd('git', ['pull', '--ff-only', 'origin', branch], projectDir);
+    if (code !== 0) throw new Error(`git pull failed (exit ${code})`);
+
+    const isWin = process.platform === 'win32';
+    const gradlew = isWin ? path.join(projectDir, 'gradlew.bat') : path.join(projectDir, 'gradlew');
+    const apkPath = path.join(projectDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+    if (!fs.existsSync(gradlew)) throw new Error(`gradlew not found: ${gradlew}`);
+
+    if (isWin) {
+      code = await runStepCmd('cmd.exe', ['/c', gradlew, ':app:assembleDebug', '--build-cache', '--parallel'], projectDir);
+    } else {
+      code = await runStepCmd(gradlew, [':app:assembleDebug', '--build-cache', '--parallel'], projectDir);
+    }
+    if (code !== 0) throw new Error(`Gradle build failed (exit ${code})`);
+    if (!fs.existsSync(apkPath)) throw new Error(`APK not found: ${apkPath}`);
+
+    const adb = resolveAdbBinary();
+    code = await runStepCmd(adb, ['install', '-r', '-t', apkPath], projectDir);
+    if (code !== 0) throw new Error(`ADB install failed (exit ${code})`);
+
+    if (packageName) {
+      await runStepCmd(adb, ['shell', 'monkey', '-p', packageName, '-c', 'android.intent.category.LAUNCHER', '1'], projectDir);
+    }
+
+    deployJob.status = 'success';
+    deployJob.exitCode = 0;
+    appendDeployLog('[DONE] 빌드·설치 완료!');
+  } catch (err) {
+    deployJob.status = 'failed';
+    deployJob.exitCode = 1;
+    appendDeployLog(`[FAILED] ${err.message}`);
+  } finally {
+    deployJob.running = false;
+    deployJob.endedAt = new Date().toISOString();
   }
 }
 

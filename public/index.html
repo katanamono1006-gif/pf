@@ -61,6 +61,7 @@
           </div>
         </div>
         <div class="dash-actions">
+          <button class="btn subtle" id="deployBtn">빌드·설치</button>
           <button class="btn subtle" id="broadcastBtn">동시 전송</button>
           <button class="btn subtle" id="refreshAllUsageBtn">사용량</button>
           <button class="btn primary" id="addRoomBtn">+ 새 방</button>
@@ -433,6 +434,38 @@
           <textarea id="bcPromptInput" rows="4" placeholder="선택한 방들에 한 번에 보낼 지시를 입력하세요..."></textarea>
         </div>
         <button type="button" class="btn primary" id="bcSendBtn" style="width:100%;padding:11px 16px;font-size:15px;">선택한 방에 보내기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remote Build & ADB Install Modal -->
+  <div class="modal-backdrop" id="deployModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>원격 빌드 · ADB 설치</h3>
+        <button class="icon-btn" id="closeDeployBtn" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="field" style="margin:0;">
+          <label>프로젝트 경로 (PC)</label>
+          <input type="text" id="deployDirInput" placeholder="예: D:\project_tku" />
+        </div>
+        <div style="display:flex;gap:8px;">
+          <div class="field" style="margin:0;flex:1;">
+            <label>브랜치</label>
+            <input type="text" id="deployBranchInput" placeholder="dev" value="dev" />
+          </div>
+          <div class="field" style="margin:0;flex:1.4;">
+            <label>자동 실행 패키지명 (선택)</label>
+            <input type="text" id="deployPkgInput" placeholder="com.tku.play" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);">
+          <span id="deployStatusText">대기 중</span>
+          <button type="button" class="btn subtle" id="copyDeployLogBtn" style="padding:4px 10px;font-size:12px;">로그 복사</button>
+        </div>
+        <pre id="deployLogBox" style="margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,0.45);border:1px solid var(--line,rgba(255,255,255,0.1));font-size:11px;line-height:1.45;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--text,#e5e7eb);"></pre>
+        <button type="button" class="btn primary" id="deployStartBtn" style="width:100%;padding:11px 16px;font-size:15px;">pull → 빌드 → 설치 시작</button>
       </div>
     </div>
   </div>
