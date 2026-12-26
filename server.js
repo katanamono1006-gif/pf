@@ -674,6 +674,7 @@ function runDemoReply(account, session, thread, text) {
       processNextQueue(account, session);
     }
   }, 40);
+  session.demoTimer = timer;
 }
 
 function runCliReply(account, session, thread, text) {
