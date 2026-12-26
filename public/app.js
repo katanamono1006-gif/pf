@@ -323,6 +323,112 @@ function highlightCode(raw) {
   });
 }
 
+function formatDurationKo(raw) {
+  const m = String(raw || '').match(/Resets?\s+in\s+(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i);
+  if (!m) return '';
+  let totalSec = (Number(m[1] || 0) * 86400) + (Number(m[2] || 0) * 3600) + (Number(m[3] || 0) * 60) + Number(m[4] || 0);
+  if (!totalSec) return '';
+  const days = Math.floor(totalSec / 86400);
+  totalSec %= 86400;
+  const hrs = Math.floor(totalSec / 3600);
+  totalSec %= 3600;
+  const mins = Math.floor(totalSec / 60);
+  const parts = [];
+  if (days) parts.push(`${days}일`);
+  if (hrs) parts.push(`${hrs}시간`);
+  if (mins && !days) parts.push(`${mins}분`);
+  else if (mins && days && hrs < 24) parts.push(`${mins}분`);
+  if (!parts.length) parts.push('잠시 후');
+  return `${parts.join(' ')} 후 리셋`;
+}
+
+function parseAgyError(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  let json = null;
+  const agyMatch = raw.match(/AGY_ERROR:\s*(\{[\s\S]*\})/);
+  if (agyMatch) {
+    try { json = JSON.parse(agyMatch[1]); } catch {}
+  }
+  const hasQuotaHint = /individual quota reached|resource_exhausted|quota exceeded/i.test(raw);
+  const hasErrorHint = Boolean(json) || (hasQuotaHint && /^error:/i.test(raw));
+  if (!hasErrorHint) return null;
+
+  const status = (json && json.status) || (hasQuotaHint ? 'RESOURCE_EXHAUSTED' : 'ERROR');
+  const code = json && json.error_code != null ? String(json.error_code) : (hasQuotaHint ? '429' : '');
+  const shortErr = (json && json.short_error) || raw.split(/AGY_ERROR:/)[0].replace(/^error:\s*/i, '').trim();
+  const isQuota = /RESOURCE_EXHAUSTED|quota/i.test(`${status} ${shortErr}`) || code === '429';
+  const isAuth = /UNAUTHENTICATED|auth|login/i.test(`${status} ${shortErr}`) || code === '401';
+  const isOverload = /UNAVAILABLE|overload/i.test(`${status} ${shortErr}`) || code === '503';
+
+  let title = '오류가 발생했습니다';
+  if (isQuota) title = '개인 사용 한도에 도달했습니다';
+  else if (isOverload) title = '모델 서버가 일시적으로 혼잡합니다';
+  else if (isAuth) title = '계정 인증이 필요합니다';
+
+  const badge = [code, isQuota ? '한도 초과' : (isOverload ? '일시 과부하' : (isAuth ? '인증 오류' : status))].filter(Boolean).join(' · ');
+  const resetText = formatDurationKo(`${shortErr} ${raw}`);
+  const cleanMsg = shortErr
+    .replace(/^[A-Z_]+\s*\(code\s*\d+\):\s*/i, '')
+    .replace(/Resets?\s+in\s+[^.]+\.?/i, '')
+    .trim();
+  const errorId = (json && json.error_id) || '';
+  return { raw, badge, title, cleanMsg, resetText, isQuota, errorId, retryable: Boolean(json && json.retryable) };
+}
+
+function buildAgyErrorElement(info) {
+  const card = document.createElement('div');
+  card.className = 'agy-err-card' + (info.isQuota ? ' quota' : '');
+
+  const head = document.createElement('div');
+  head.className = 'agy-err-head';
+  head.innerHTML = `<span class="agy-err-badge">${escapeHtml(info.badge)}</span>${info.resetText ? `<span class="agy-err-reset">↻ ${escapeHtml(info.resetText)}</span>` : ''}`;
+  card.appendChild(head);
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'agy-err-title';
+  titleEl.textContent = info.title;
+  card.appendChild(titleEl);
+
+  if (info.cleanMsg) {
+    const msgEl = document.createElement('div');
+    msgEl.className = 'agy-err-msg';
+    msgEl.textContent = info.cleanMsg;
+    card.appendChild(msgEl);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'agy-err-actions';
+
+  if (info.isQuota && accounts.length > 1) {
+    const handoffAction = document.createElement('button');
+    handoffAction.type = 'button';
+    handoffAction.className = 'btn primary';
+    handoffAction.style.cssText = 'padding:5px 11px;font-size:12px;';
+    handoffAction.textContent = '↪ 다른 방으로 바통 터치';
+    handoffAction.onclick = () => openHandoffModal();
+    actions.appendChild(handoffAction);
+  }
+
+  const rawBtn = document.createElement('button');
+  rawBtn.type = 'button';
+  rawBtn.className = 'msg-act-btn';
+  rawBtn.textContent = '원본 오류 보기';
+
+  const rawBox = document.createElement('div');
+  rawBox.className = 'agy-err-raw';
+  rawBox.textContent = info.raw + (info.errorId ? `\nerror_id: ${info.errorId}` : '');
+
+  rawBtn.onclick = () => {
+    const opened = rawBox.classList.toggle('open');
+    rawBtn.textContent = opened ? '원본 숨기기' : '원본 오류 보기';
+  };
+  actions.appendChild(rawBtn);
+  card.appendChild(actions);
+  card.appendChild(rawBox);
+  return card;
+}
+
 function renderMarkdown(raw) {
   const text = String(raw || '');
   const codeBlocks = [];
@@ -882,8 +988,13 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
     if (!m.text && payload.busy && isLiveBot) {
       txt.innerHTML = '<div class="typing" aria-label="생각 중"><span></span><span></span><span></span></div>';
     } else {
-      txt.className = 'md';
-      txt.innerHTML = renderMarkdown(m.text || '');
+      const agyErr = parseAgyError(m.text || '');
+      if (agyErr) {
+        txt.appendChild(buildAgyErrorElement(agyErr));
+      } else {
+        txt.className = 'md';
+        txt.innerHTML = renderMarkdown(m.text || '');
+      }
     }
   } else {
     txt.textContent = m.text || '';
