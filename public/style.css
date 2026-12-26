@@ -1024,3 +1024,314 @@ textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent
   outline: none;
 }
 .pin-box input:focus { border-color: var(--accent); }
+
+/* ============================================================
+   Apple TV+ × Netflix Cinematic Minimal Refinement
+   ============================================================ */
+:root {
+  --bg: #050507;
+  --bg-glow:
+    radial-gradient(90% 42% at 50% -14%, rgba(229, 9, 20, 0.14), transparent 62%),
+    radial-gradient(85% 40% at 10% -8%, rgba(10, 132, 255, 0.16), transparent 60%),
+    radial-gradient(90% 45% at 92% 108%, rgba(94, 92, 230, 0.10), transparent 65%);
+  --panel: rgba(12, 12, 15, 0.76);
+  --panel-solid: rgba(19, 19, 23, 0.96);
+  --panel-elevated: rgba(29, 29, 34, 0.94);
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Wider cinematic stage on tablets & desktops */
+@media (min-width: 900px) {
+  .app {
+    max-width: 1040px;
+  }
+  .modal {
+    max-width: 680px;
+    border-radius: 26px;
+    border-bottom: 0.5px solid var(--border-strong);
+    margin-bottom: 24px;
+  }
+  .modal-bg {
+    align-items: center;
+  }
+  .modal::before {
+    display: none;
+  }
+  #cardList {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px !important;
+  }
+  .msg {
+    max-width: 74%;
+  }
+}
+
+/* Hide global icons inside room on narrow screens to keep header airy */
+@media (max-width: 620px) {
+  .app.in-room .global-only {
+    display: none !important;
+  }
+}
+
+/* Cinematic room cards with subtle ambient accent glow */
+.card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: 18px 18px 16px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, var(--card-glow, rgba(10, 132, 255, 0.08)), transparent 58%),
+    var(--panel-solid);
+  transition: transform 0.22s var(--spring), border-color 0.2s ease, box-shadow 0.22s ease;
+}
+.card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+:root[data-theme="light"] .card:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.09);
+}
+
+.dash-title {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.card-pct-btn {
+  background: transparent;
+  border: none;
+  padding: 3px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s ease;
+}
+.card-pct-btn:hover {
+  background: rgba(120, 120, 128, 0.18);
+}
+
+/* Prevent iOS auto-zoom on focus while allowing user pinch zoom */
+textarea {
+  font-size: 16px;
+}
+
+/* Chat stage with floating scroll-bottom button & drag-drop overlay */
+.chat-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-stage main {
+  flex: 1;
+  min-height: 0;
+}
+
+.scroll-bottom-btn {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0.5px solid var(--border-strong);
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.92);
+  transition: opacity 0.2s ease, transform 0.24s var(--spring), background 0.15s ease;
+  z-index: 12;
+}
+.scroll-bottom-btn.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+.scroll-bottom-btn:hover {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
+}
+.scroll-bottom-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 10px;
+  border-radius: 20px;
+  border: 2px dashed var(--accent);
+  background: rgba(10, 132, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 25;
+  pointer-events: none;
+}
+.drop-overlay.show {
+  display: flex;
+}
+.drop-overlay-box {
+  text-align: center;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.drop-overlay-box svg {
+  width: 34px;
+  height: 34px;
+  color: var(--accent);
+}
+
+/* Active item in slash command menu (keyboard nav) */
+.slash-item.selected {
+  background: var(--accent-soft);
+}
+
+/* Markdown Tables, HR, Italic, Strikethrough */
+.md-table-wrap {
+  margin: 8px 0;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 0.5px solid var(--border-strong);
+  background: rgba(120, 120, 128, 0.06);
+}
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.md-table th,
+.md-table td {
+  padding: 7px 10px;
+  border-bottom: 0.5px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  font-weight: 700;
+  color: var(--text);
+  background: rgba(120, 120, 128, 0.12);
+  white-space: nowrap;
+}
+.md-table tr:last-child td {
+  border-bottom: none;
+}
+.md hr {
+  border: none;
+  border-top: 0.5px solid var(--border-strong);
+  margin: 10px 0;
+}
+.md em {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+.md del {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+/* Usage Modal Cards */
+.usage-row {
+  background: var(--panel-elevated);
+  border: 0.5px solid var(--border);
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-bottom: 10px;
+}
+.usage-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.usage-group {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.usage-pct {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.usage-meta {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.usage-note {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+/* Centered Glass Confirm Modal */
+.modal-bg.modal-center {
+  align-items: center;
+  padding: 20px;
+}
+.confirm-box {
+  width: 100%;
+  max-width: 340px;
+  background: var(--panel-solid);
+  border: 0.5px solid var(--border-strong);
+  border-radius: 24px;
+  padding: 22px 20px 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+  text-align: center;
+  transform: scale(0.94);
+  transition: transform 0.22s var(--spring);
+}
+.modal-bg.open .confirm-box {
+  transform: scale(1);
+}
+.confirm-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.confirm-desc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin: 8px 0 18px;
+  word-break: keep-all;
+}
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.confirm-actions .btn {
+  justify-content: center;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+}

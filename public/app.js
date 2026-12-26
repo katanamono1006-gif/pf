@@ -15,6 +15,23 @@ let lastRenderedKeys = [];
 let lastRenderedThreadId = '';
 
 const expandedProgressIds = new Set();
+let slashSelectedIdx = -1;
+let slashCurrentHits = [];
+let usageModalAccId = '';
+let confirmResolver = null;
+const appRoot = document.querySelector('.app');
+const scrollBottomBtn = document.getElementById('scrollBottomBtn');
+const dropOverlay = document.getElementById('dropOverlay');
+const usageModal = document.getElementById('usageModal');
+const usageModalTitle = document.getElementById('usageModalTitle');
+const usageModalBody = document.getElementById('usageModalBody');
+const usageModalRefreshBtn = document.getElementById('usageModalRefreshBtn');
+const closeUsageBtn = document.getElementById('closeUsageBtn');
+const confirmModal = document.getElementById('confirmModal');
+const confirmTitle = document.getElementById('confirmTitle');
+const confirmDesc = document.getElementById('confirmDesc');
+const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+const confirmOkBtn = document.getElementById('confirmOkBtn');
 
 const headerTitle = document.getElementById('headerTitle');
 const headerTabs = document.getElementById('headerTabs');
@@ -149,6 +166,34 @@ function closeModal(el) {
   }, 220);
 }
 
+function showConfirm(desc, { title = '확인', okText = '확인', danger = false } = {}) {
+  return new Promise((resolve) => {
+    if (confirmResolver) confirmResolver(false);
+    confirmResolver = resolve;
+    confirmTitle.textContent = title;
+    confirmDesc.textContent = desc;
+    confirmOkBtn.textContent = okText;
+    confirmOkBtn.className = danger ? 'btn danger' : 'btn primary';
+    openModal(confirmModal);
+  });
+}
+
+function resolveConfirm(result) {
+  const r = confirmResolver;
+  confirmResolver = null;
+  closeModal(confirmModal);
+  if (r) r(result);
+}
+
+function hexToRgba(hex, alpha = 0.14) {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return `rgba(10, 132, 255, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -215,10 +260,22 @@ function renderMarkdown(raw) {
     }
   }
 
+  function isTableRow(ln) {
+    return /^\s*\|.+\|\s*$/.test(ln || '');
+  }
+  function isTableSep(ln) {
+    return /^\s*\|[\s:|-]+\|\s*$/.test(ln || '') && (ln || '').includes('-');
+  }
+  function splitCells(ln) {
+    return ln.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  }
+
   function inlineFmt(str) {
     let s = escapeHtml(str);
     s = s.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
     s = s.replace(/\[([^\]]+)\]\((file:\/\/[^\s)]+)\)/g, (_, label, url) => {
       const rawPath = url.replace(/^file:\/\//, '');
       let cleanPath = rawPath;
@@ -230,7 +287,8 @@ function renderMarkdown(raw) {
     return s;
   }
 
-  for (const line of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
     const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
     if (cbMatch) {
       closeList();
@@ -251,7 +309,23 @@ function renderMarkdown(raw) {
     }
     closeList();
 
-    if (/^>\s?/.test(line)) {
+    if (/^\s*([-*_]){3,}\s*$/.test(line)) {
+      html += '<hr />';
+    } else if (isTableRow(line) && isTableSep(lines[li + 1])) {
+      const headers = splitCells(line);
+      let tbl = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
+      tbl += headers.map((h) => `<th>${inlineFmt(h)}</th>`).join('');
+      tbl += '</tr></thead><tbody>';
+      li += 2;
+      while (li < lines.length && isTableRow(lines[li])) {
+        const cells = splitCells(lines[li]);
+        tbl += '<tr>' + headers.map((_, ci) => `<td>${inlineFmt(cells[ci] || '')}</td>`).join('') + '</tr>';
+        li++;
+      }
+      li--;
+      tbl += '</tbody></table></div>';
+      html += tbl;
+    } else if (/^>\s?/.test(line)) {
       html += `<blockquote>${inlineFmt(line.replace(/^>\s?/, ''))}</blockquote>`;
     } else if (/^###\s+/.test(line)) {
       html += `<h3>${inlineFmt(line.replace(/^###\s+/, ''))}</h3>`;
@@ -269,34 +343,50 @@ function renderMarkdown(raw) {
   return html;
 }
 
+function pickSlashCommand(h) {
+  slashMenu.style.display = 'none';
+  slashSelectedIdx = -1;
+  slashCurrentHits = [];
+  if (!h) return;
+  if (h.instant) {
+    sendText(h.cmd.trim());
+  } else {
+    inputEl.value = h.cmd;
+    inputEl.focus();
+  }
+}
+
+function renderSlashHighlight() {
+  const items = slashMenu.querySelectorAll('.slash-item');
+  items.forEach((el, i) => el.classList.toggle('selected', i === slashSelectedIdx));
+}
+
 function updateSlashMenu() {
   const val = inputEl.value;
   if (!val.startsWith('/') || val.includes('\n')) {
     slashMenu.style.display = 'none';
+    slashSelectedIdx = -1;
+    slashCurrentHits = [];
     return;
   }
   const q = val.toLowerCase();
   const hits = SLASH_COMMANDS.filter((c) => c.cmd.toLowerCase().startsWith(q));
   if (!hits.length) {
     slashMenu.style.display = 'none';
+    slashSelectedIdx = -1;
+    slashCurrentHits = [];
     return;
   }
+  slashCurrentHits = hits;
+  slashSelectedIdx = 0;
   slashMenu.innerHTML = '';
-  for (const h of hits) {
+  hits.forEach((h, i) => {
     const div = document.createElement('div');
-    div.className = 'slash-item';
+    div.className = 'slash-item' + (i === 0 ? ' selected' : '');
     div.innerHTML = `<span class="slash-cmd">${escapeHtml(h.cmd.trim())}</span><span class="slash-desc">${escapeHtml(h.desc)}</span>`;
-    div.onclick = () => {
-      slashMenu.style.display = 'none';
-      if (h.instant) {
-        sendText(h.cmd.trim());
-      } else {
-        inputEl.value = h.cmd;
-        inputEl.focus();
-      }
-    };
+    div.onclick = () => pickSlashCommand(h);
     slashMenu.appendChild(div);
-  }
+  });
   slashMenu.style.display = 'block';
 }
 
@@ -481,6 +571,7 @@ function renderDashboard() {
   for (const acc of accounts) {
     const card = document.createElement('div');
     card.className = 'card' + (acc.busy ? ' is-running' : '');
+    card.style.setProperty('--card-glow', hexToRgba(acc.color || '#0a84ff', 0.14));
 
     const projName = projectLabelForPath(acc.cwd);
     const u = (acc.usage && acc.usage.ok && acc.usage.rows && acc.usage.rows.length) ? acc.usage.rows[0] : null;
@@ -519,7 +610,7 @@ function renderDashboard() {
       </div>
       <div class="card-right">
         ${acc.unread ? `<span class="pill unread">${acc.unread}</span>` : ''}
-        <span class="card-pct" style="color:${pctColor};">${pct != null ? pct + '%' : '—'}</span>
+        <button type="button" class="card-pct card-pct-btn" data-usage="${escapeHtml(acc.id)}" style="color:${pctColor};" title="사용량 상세">${pct != null ? pct + '%' : '—'}</button>
         <button class="card-more" data-edit="${escapeHtml(acc.id)}" title="설정" aria-label="설정">⋯</button>
       </div>
     `;
@@ -530,6 +621,10 @@ function renderDashboard() {
         openSettings(acc);
       };
     }
+    head.querySelector('[data-usage]').onclick = (e) => {
+      e.stopPropagation();
+      openUsageModal(acc.id);
+    };
     head.querySelector('[data-edit]').onclick = (e) => {
       e.stopPropagation();
       openSettings(acc);
@@ -786,6 +881,7 @@ function renderMessages(payload, forceScroll = false) {
   if (forceScroll || atBottom) {
     chatEl.scrollTop = chatEl.scrollHeight;
   }
+  updateScrollBottomBtn();
 
   if (Array.isArray(payload.queue)) {
     updateQueueBar(payload.queue);
@@ -801,6 +897,11 @@ function renderMessages(payload, forceScroll = false) {
 
 async function openRoom(id) {
   currentId = id;
+  localStorage.setItem('agy_remote_last_room', id);
+  if (location.hash !== '#' + encodeURIComponent(id)) {
+    history.replaceState(null, '', '#' + encodeURIComponent(id));
+  }
+  if (appRoot) appRoot.classList.add('in-room');
   lastRenderedKeys = [];
   lastRenderedThreadId = '';
   dashboardView.style.display = 'none';
@@ -820,6 +921,9 @@ async function openRoom(id) {
 
 function openHome() {
   currentId = '';
+  localStorage.removeItem('agy_remote_last_room');
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (appRoot) appRoot.classList.remove('in-room');
   lastRenderedKeys = [];
   headerTitle.textContent = 'agy 리모컨';
   dashboardView.style.display = 'flex';
@@ -860,7 +964,7 @@ async function openThreadsModal() {
       };
       item.querySelector('[data-del]').onclick = async (e) => {
         e.stopPropagation();
-        if (!confirm('이 대화를 삭제할까요?')) return;
+        if (!(await showConfirm('이 대화를 삭제할까요?', { title: '대화 삭제', okText: '삭제', danger: true }))) return;
         await api(`/api/accounts/${encodeURIComponent(currentId)}/threads/${encodeURIComponent(t.id)}`, {
           method: 'DELETE',
         });
@@ -1071,9 +1175,11 @@ function connectEvents() {
 }
 
 async function sendText(rawText) {
+  const prevInput = inputEl.value;
+  const prevAtts = [...pendingAttachments];
   let msg = String(rawText || '').trim();
-  if (pendingAttachments.length) {
-    const attLines = pendingAttachments.map((a) => `[첨부파일: ${a.name}] ${a.path}`).join('\n');
+  if (prevAtts.length) {
+    const attLines = prevAtts.map((a) => `[첨부파일: ${a.name}] ${a.path}`).join('\n');
     msg = msg ? `${msg}\n\n${attLines}` : `${attLines}\n이 파일을 확인해줘.`;
     pendingAttachments = [];
     renderAttachBar();
@@ -1082,6 +1188,7 @@ async function sendText(rawText) {
   inputEl.value = '';
   inputEl.style.height = '40px';
   slashMenu.style.display = 'none';
+  slashSelectedIdx = -1;
   try {
     const res = await api(`/api/accounts/${encodeURIComponent(currentId)}/send`, {
       method: 'POST',
@@ -1091,7 +1198,15 @@ async function sendText(rawText) {
       showToast('대기열에 추가됨', `순서 #${res.position}`, 'warn');
     }
   } catch (err) {
-    alert(err.message);
+    if (!inputEl.value) {
+      inputEl.value = prevInput || rawText || '';
+      inputEl.style.height = Math.min(Math.max(inputEl.scrollHeight, 40), 128) + 'px';
+    }
+    if (prevAtts.length && !pendingAttachments.length) {
+      pendingAttachments = prevAtts;
+      renderAttachBar();
+    }
+    showToast('전송 실패 (내용 복구됨)', err.message, 'error');
   }
 }
 
@@ -1149,9 +1264,7 @@ function startTicker() {
 
 // File / Image upload handler
 attachBtn.onclick = () => attachInput.click();
-attachInput.onchange = async () => {
-  const files = Array.from(attachInput.files || []);
-  attachInput.value = '';
+async function uploadFiles(files) {
   for (const file of files) {
     if (file.size > 10 * 1024 * 1024) {
       showToast('파일이 너무 큽니다', `${file.name} (최대 10MB)`, 'error');
@@ -1179,7 +1292,62 @@ attachInput.onchange = async () => {
       showToast('첨부 실패', err.message, 'error');
     }
   }
+}
+
+attachInput.onchange = async () => {
+  const files = Array.from(attachInput.files || []);
+  attachInput.value = '';
+  await uploadFiles(files);
 };
+
+// Paste image/file directly into composer (Ctrl+V)
+inputEl.addEventListener('paste', async (e) => {
+  const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+  const files = items
+    .filter((it) => it.kind === 'file')
+    .map((it) => it.getAsFile())
+    .filter(Boolean);
+  if (files.length) {
+    e.preventDefault();
+    await uploadFiles(files);
+  }
+});
+
+// Drag & drop files into chat stage
+let dragCounter = 0;
+const chatStage = document.querySelector('.chat-stage');
+if (chatStage && dropOverlay) {
+  chatStage.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragCounter++;
+    dropOverlay.classList.add('show');
+  });
+  chatStage.addEventListener('dragover', (e) => e.preventDefault());
+  chatStage.addEventListener('dragleave', () => {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) dropOverlay.classList.remove('show');
+  });
+  chatStage.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    dropOverlay.classList.remove('show');
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (files.length) await uploadFiles(files);
+  });
+}
+
+// Floating scroll-to-bottom button
+function updateScrollBottomBtn() {
+  if (!scrollBottomBtn) return;
+  const dist = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight;
+  scrollBottomBtn.classList.toggle('show', dist > 160);
+}
+chatEl.addEventListener('scroll', updateScrollBottomBtn);
+if (scrollBottomBtn) {
+  scrollBottomBtn.onclick = () => {
+    chatEl.scrollTo({ top: chatEl.scrollHeight, behavior: 'smooth' });
+  };
+}
 
 // Event bindings
 homeBtn.onclick = openHome;
@@ -1209,7 +1377,7 @@ closeSettingsBtn.onclick = () => closeModal(settingsModal);
 settingsModal.onclick = (e) => { if (e.target === settingsModal) closeModal(settingsModal); };
 saveSettingsBtn.onclick = saveSettings;
 deleteRoomBtn.onclick = async () => {
-  if (!editingRoomId || !confirm('이 방을 삭제할까요?')) return;
+  if (!editingRoomId || !(await showConfirm('이 방과 연결 설정을 삭제할까요?', { title: '방 삭제', okText: '삭제', danger: true }))) return;
   try {
     await api(`/api/accounts/${encodeURIComponent(editingRoomId)}`, { method: 'DELETE' });
     closeModal(settingsModal);
@@ -1256,7 +1424,66 @@ sandboxPill.onclick = () => {
   if (!acc) return;
   saveOptions({ sandbox: !acc.sandbox });
 };
-usagePill.onclick = () => currentId && fetchUsage(currentId).then(() => showToast('사용량 업데이트됨', '', 'done'));
+function renderUsageModalContent(acc, usage) {
+  usageModalTitle.textContent = `${acc ? acc.name : '방'} 사용량`;
+  if (!usage || !usage.ok) {
+    usageModalBody.innerHTML = `<div class="usage-note">${escapeHtml((usage && usage.error) || '사용량 정보를 불러오지 못했습니다.')}</div>`;
+    return;
+  }
+  const rows = Array.isArray(usage.rows) ? usage.rows : [];
+  if (!rows.length) {
+    usageModalBody.innerHTML = '<div class="usage-note">표시할 사용량 항목이 없습니다.</div>';
+    return;
+  }
+  const htmlRows = rows.map((r) => {
+    const pct = r.remainingPct != null ? Math.max(0, Math.min(100, Math.round(r.remainingPct))) : null;
+    const color = barColor(pct);
+    return `
+      <div class="usage-row">
+        <div class="usage-row-head">
+          <span class="usage-group">${escapeHtml(r.group || '-')}</span>
+          <span class="usage-pct" style="color:${color};">${escapeHtml(r.remainingText || (pct != null ? pct + '%' : '—'))}</span>
+        </div>
+        <div class="usage-meta">
+          <span>${escapeHtml(r.limit || '')}</span>
+          <span>${r.resetAt ? '리셋: ' + escapeHtml(r.resetAt) : ''}</span>
+        </div>
+        ${pct != null ? `<div class="thin-bar"><div class="thin-bar-fill" style="width:${pct}%;background:${color};"></div></div>` : ''}
+      </div>
+    `;
+  }).join('');
+  const metaNote = `${usage.updatedAt ? `기준 시각: ${escapeHtml(usage.updatedAt)}` : ''}${usage.note ? `<br>${escapeHtml(usage.note)}` : ''}`;
+  usageModalBody.innerHTML = htmlRows + (metaNote ? `<div class="usage-note">${metaNote}</div>` : '');
+}
+
+async function openUsageModal(accId, forceRefresh = false) {
+  if (!accId) return;
+  usageModalAccId = accId;
+  const acc = accounts.find((a) => a.id === accId);
+  openModal(usageModal);
+  if (!forceRefresh && acc && acc.usage) {
+    renderUsageModalContent(acc, acc.usage);
+  } else {
+    usageModalTitle.textContent = `${acc ? acc.name : '방'} 사용량`;
+    usageModalBody.textContent = '조회 중...';
+  }
+  try {
+    const usage = await api(`/api/accounts/${encodeURIComponent(accId)}/usage`);
+    renderUsageModalContent(accounts.find((a) => a.id === accId) || acc, usage);
+  } catch (err) {
+    if (!acc || !acc.usage) {
+      usageModalBody.textContent = err.message;
+    }
+  }
+}
+
+usagePill.onclick = () => currentId && openUsageModal(currentId);
+closeUsageBtn.onclick = () => closeModal(usageModal);
+usageModal.onclick = (e) => { if (e.target === usageModal) closeModal(usageModal); };
+usageModalRefreshBtn.onclick = () => usageModalAccId && openUsageModal(usageModalAccId, true);
+confirmCancelBtn.onclick = () => resolveConfirm(false);
+confirmOkBtn.onclick = () => resolveConfirm(true);
+confirmModal.onclick = (e) => { if (e.target === confirmModal) resolveConfirm(false); };
 
 notifyBtn.onclick = async () => {
   if (!notifyEnabled) {
@@ -1331,7 +1558,7 @@ copyMacBtn.onclick = async () => {
   }
 };
 powerRestartBtn.onclick = async () => {
-  if (!confirm('서버를 재시작할까요? (진행 중이던 대화와 대기열은 자동 저장됩니다)')) return;
+  if (!(await showConfirm('진행 중이던 대화와 대기열은 자동 저장됩니다.', { title: '서버 재시작', okText: '재시작' }))) return;
   powerRestartBtn.disabled = true;
   powerRestartBtn.textContent = '재시작 중...';
   try {
@@ -1366,7 +1593,7 @@ powerRestartBtn.onclick = async () => {
   }
 };
 powerResetStuckBtn.onclick = async () => {
-  if (!confirm('모든 방의 실행 중 상태를 강제로 대기로 초기화할까요?')) return;
+  if (!(await showConfirm('모든 방의 실행 중 상태를 강제로 대기로 초기화할까요?', { title: '상태 초기화', okText: '초기화' }))) return;
   try {
     const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'reset-stuck' }) });
     showToast('상태 초기화 완료', r.message || '', 'done');
@@ -1375,7 +1602,7 @@ powerResetStuckBtn.onclick = async () => {
 };
 powerReloadUiBtn.onclick = () => location.reload();
 powerSleepBtn.onclick = async () => {
-  if (!confirm('PC를 절전 모드로 전환할까요?')) return;
+  if (!(await showConfirm('PC를 절전 모드로 전환할까요?', { title: '절전 모드', okText: '전환' }))) return;
   try {
     const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'sleep' }) });
     showToast('절전 요청됨', r.message || '', 'info');
@@ -1383,7 +1610,7 @@ powerSleepBtn.onclick = async () => {
   } catch (err) { alert(err.message); }
 };
 powerShutdownBtn.onclick = async () => {
-  if (!confirm('정말 10초 후 PC를 끌까요? (잘못 눌렀으면 바로 "종료 예약 취소"를 누르세요)')) return;
+  if (!(await showConfirm('10초 후 PC가 종료됩니다. 잘못 눌렀다면 바로 종료 예약 취소를 누르세요.', { title: 'PC 종료', okText: '10초 후 종료', danger: true }))) return;
   try {
     const r = await api('/api/power', { method: 'POST', body: JSON.stringify({ action: 'shutdown' }) });
     showToast('종료 예약됨', r.message || '', 'warn');
@@ -1416,6 +1643,29 @@ clearQueueBtn.onclick = async () => {
   }
 };
 inputEl.addEventListener('keydown', (e) => {
+  if (slashMenu.style.display === 'block' && slashCurrentHits.length) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      slashSelectedIdx = (slashSelectedIdx + 1) % slashCurrentHits.length;
+      renderSlashHighlight();
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      slashSelectedIdx = (slashSelectedIdx - 1 + slashCurrentHits.length) % slashCurrentHits.length;
+      renderSlashHighlight();
+      return;
+    }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && inputEl.value.trim() !== slashCurrentHits[slashSelectedIdx]?.cmd.trim())) {
+      e.preventDefault();
+      pickSlashCommand(slashCurrentHits[Math.max(0, slashSelectedIdx)]);
+      return;
+    }
+    if (e.key === 'Escape') {
+      slashMenu.style.display = 'none';
+      return;
+    }
+  }
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendText(inputEl.value);
@@ -1445,9 +1695,10 @@ pinInput.addEventListener('keydown', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    [threadsModal, settingsModal, powerModal, diffModal].forEach((m) => {
+    [threadsModal, settingsModal, powerModal, diffModal, usageModal].forEach((m) => {
       if (m.classList.contains('open')) closeModal(m);
     });
+    if (confirmModal.classList.contains('open')) resolveConfirm(false);
   }
 });
 
@@ -1464,6 +1715,11 @@ async function init() {
     renderDashboard();
     loadModelsForRoom('');
     connectEvents();
+    const hashId = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
+    const lastId = hashId || localStorage.getItem('agy_remote_last_room') || '';
+    if (lastId && accounts.some((a) => a.id === lastId)) {
+      openRoom(lastId);
+    }
   } catch {}
 }
 

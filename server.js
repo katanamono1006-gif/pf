@@ -19,6 +19,8 @@ const {
   fetchAccountUsage,
   runGitDiff,
   warmUpCliServer,
+  findEmailInObject,
+  detectAccountEmail,
 } = require('./lib/cli');
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
@@ -92,6 +94,7 @@ function saveSessionsSoon() {
       agent: s.agent || '',
       unread: s.unread || 0,
       lastStatus: s.lastStatus || 'idle',
+      detectedEmail: s.detectedEmail || '',
       queue: Array.isArray(s.queue) ? s.queue.slice(0, 20) : [],
       activeThreadId: s.activeThreadId,
       threads: s.threads.slice(0, 30).map((t) => ({
@@ -162,6 +165,7 @@ function getSession(account) {
       demoTimer: null,
       queue: Array.isArray(saved.queue) ? saved.queue : [],
       usage: null,
+      detectedEmail: saved.detectedEmail || '',
       activeThreadId,
       threads,
     });
@@ -218,7 +222,8 @@ function buildStateSummary(config) {
       return {
         id: acc.id,
         name: acc.name,
-        email: acc.email || '',
+        email: acc.email || s.detectedEmail || '',
+        emailAuto: !acc.email && Boolean(s.detectedEmail),
         planLabel: autoPlan,
         rawPlanLabel: acc.planLabel || '',
         description: acc.description || '',
@@ -744,6 +749,14 @@ function runCliReply(account, session, thread, text) {
       return;
     }
 
+    if (evt.event === 'init') {
+      const foundEmail = findEmailInObject(evt);
+      if (foundEmail && foundEmail !== session.detectedEmail) {
+        session.detectedEmail = foundEmail;
+        saveSessionsDebounced();
+        emitState();
+      }
+    }
     if (evt.event === 'init' && evt.conversation_id) {
       thread.conversationId = evt.conversation_id;
       session.statusText = '생각 중...';
@@ -1587,11 +1600,19 @@ async function refreshAllAccountMeta() {
   await Promise.all(
     currentConfig.accounts.map(async (acc) => {
       const s = getSession(acc);
-      const [usage] = await Promise.all([
+      const tasks = [
         fetchAccountUsage(acc),
         fetchModelsForAccount(acc),
-      ]);
+      ];
+      if (!acc.email && !s.detectedEmail && acc.mode === 'cli') {
+        tasks.push(detectAccountEmail(acc));
+      }
+      const [usage, , foundEmail] = await Promise.all(tasks);
       s.usage = usage;
+      if (foundEmail && !s.detectedEmail) {
+        s.detectedEmail = foundEmail;
+        saveSessionsDebounced();
+      }
     })
   );
   emitState();
