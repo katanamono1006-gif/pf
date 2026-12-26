@@ -2616,6 +2616,15 @@ if (deployBtn && deployModal) {
       deployPollTimer = null;
     }
   };
+  deployModal.onclick = (e) => {
+    if (e.target === deployModal) {
+      closeModal(deployModal);
+      if (deployPollTimer) {
+        clearInterval(deployPollTimer);
+        deployPollTimer = null;
+      }
+    }
+  };
   deployStartBtn.onclick = async () => {
     const projectDir = deployDirInput.value.trim();
     const branch = deployBranchInput.value.trim() || 'dev';
