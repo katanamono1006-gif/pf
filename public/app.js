@@ -2533,15 +2533,15 @@ if (bcSendBtn && bcList && bcPromptInput) {
 
 
 // ---------- Remote Build & ADB Install ----------
-const deployBtn = $('deployBtn');
-const deployModal = $('deployModal');
-const closeDeployBtn = $('closeDeployBtn');
-const deployDirInput = $('deployDirInput');
-const deployBranchInput = $('deployBranchInput');
-const deployPkgInput = $('deployPkgInput');
-const deployStatusText = $('deployStatusText');
-const deployLogBox = $('deployLogBox');
-const deployStartBtn = $('deployStartBtn');
+const deployBtn = document.getElementById('deployBtn');
+const deployModal = document.getElementById('deployModal');
+const closeDeployBtn = document.getElementById('closeDeployBtn');
+const deployDirInput = document.getElementById('deployDirInput');
+const deployBranchInput = document.getElementById('deployBranchInput');
+const deployPkgInput = document.getElementById('deployPkgInput');
+const deployStatusText = document.getElementById('deployStatusText');
+const deployLogBox = document.getElementById('deployLogBox');
+const deployStartBtn = document.getElementById('deployStartBtn');
 let deployPollTimer = null;
 
 function renderDeployState(job) {
@@ -2646,7 +2646,7 @@ if (deployBtn && deployModal) {
 }
 
 
-const copyDeployLogBtn = $('copyDeployLogBtn');
+const copyDeployLogBtn = document.getElementById('copyDeployLogBtn');
 if (copyDeployLogBtn && deployLogBox) {
   copyDeployLogBtn.onclick = async () => {
     const text = (deployLogBox.textContent || '').trim();
