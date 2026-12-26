@@ -61,6 +61,7 @@
           </div>
         </div>
         <div class="dash-actions">
+          <button class="btn subtle" id="broadcastBtn">동시 전송</button>
           <button class="btn subtle" id="refreshAllUsageBtn">사용량</button>
           <button class="btn primary" id="addRoomBtn">+ 새 방</button>
         </div>
@@ -244,6 +245,17 @@
           </label>
         </div>
 
+        <div class="switch-row">
+          <div>
+            <div style="font-size:14px;font-weight:600;">상시 프로세스 모드</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">--input-format stream-json 유지로 연속 응답 속도 향상 (실패 시 자동 폴백)</div>
+          </div>
+          <label class="ios-switch">
+            <input type="checkbox" id="set_streamMode" />
+            <span class="ios-slider"></span>
+          </label>
+        </div>
+
         <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;">
           <button class="btn danger" id="deleteRoomBtn" style="display:none;padding:10px 16px;">방 삭제</button>
           <button class="btn primary" id="saveSettingsBtn" style="margin-left:auto;padding:10px 22px;font-size:15px;">저장</button>
@@ -399,5 +411,31 @@
   </div>
 
   <script src="/app.js"></script>
+
+  <!-- Broadcast Modal -->
+  <div class="modal-backdrop" id="broadcastModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>멀티 방 동시 전송</h3>
+        <button class="icon-btn" id="closeBroadcastBtn" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12px;color:var(--muted);font-weight:600;">보낼 방 선택</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn subtle" id="bcSelectAllBtn" style="padding:4px 9px;font-size:12px;">전체 선택</button>
+            <button type="button" class="btn subtle" id="bcClearAllBtn" style="padding:4px 9px;font-size:12px;">해제</button>
+          </div>
+        </div>
+        <div class="bc-list" id="bcList"></div>
+        <div class="field" style="margin:0;">
+          <label>동시 전송할 메시지</label>
+          <textarea id="bcPromptInput" rows="4" placeholder="선택한 방들에 한 번에 보낼 지시를 입력하세요..."></textarea>
+        </div>
+        <button type="button" class="btn primary" id="bcSendBtn" style="width:100%;padding:11px 16px;font-size:15px;">선택한 방에 보내기</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

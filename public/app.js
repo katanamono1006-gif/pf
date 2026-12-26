@@ -774,6 +774,7 @@ function renderDashboard() {
     if (projName) metaParts.push(projName);
     if (acc.planLabel) metaParts.push(acc.planLabel);
     if (acc.lastStatus === 'error' && !acc.busy) metaParts.push('오류');
+    const resetLabel = u && u.resetAt ? formatResetCountdown(u.resetAt) : '';
 
     const subHtml = acc.busy
       ? `${escapeHtml(metaParts.length ? metaParts.join(' · ') + ' · ' : '')}<span data-card-elapsed="${escapeHtml(acc.id)}" style="color:var(--accent);font-weight:600;">실행 중 · ${escapeHtml(formatElapsed(acc.startedAt))}</span>`
@@ -798,6 +799,7 @@ function renderDashboard() {
           <div class="card-name">${escapeHtml(acc.name)}</div>
           ${emailHtml}
           <div class="card-sub">${subHtml}</div>
+          ${resetLabel ? `<div class="card-reset">↻ ${escapeHtml(resetLabel)}</div>` : ''}
         </div>
       </div>
       <div class="card-right">
@@ -1007,11 +1009,8 @@ function buildMessageElement(m, idx, msgs, payload, lastBotIdx) {
             ? 'running'
             : (st.state === 'RETRY' ? 'retry' : (st.state === 'ERROR' ? 'error' : ''));
           const showToolTag = st.toolName && st.toolName !== st.name;
-          const isNotice = st.type === 'system_message' || st.type === 'error_message' || st.name === '시스템 알림' || st.name === '오류 알림';
-          const fallbackDetail = !st.detail && isNotice
-            ? (st.full && st.full.trim() !== (st.detail || '').trim() ? '눌러서 원본 JSON 확인' : 'CLI가 본문 없이 알림 이벤트만 보냄')
-            : '';
-          const displayDetail = st.detail || fallbackDetail;
+          const fallbackDetail = '';
+          const displayDetail = st.detail || '';
           const showFull = Boolean(st.full && st.full.trim() && st.full.trim() !== (st.detail || '').trim());
           const durText = totalDur != null
             ? (totalDur >= 60 ? `${Math.floor(totalDur / 60)}m ${Math.round(totalDur % 60)}s` : `${totalDur.toFixed(1)}s`)
@@ -1378,6 +1377,8 @@ function openSettings(acc) {
   document.getElementById('set_command').value = acc ? (acc.command || 'agy') : 'wsl';
   document.getElementById('set_baseArgs').value = acc ? (acc.baseArgs || []).join(' ') : '-d Ubuntu -- agy';
   document.getElementById('set_skipPerm').checked = acc ? acc.skipPermissions !== false : true;
+  const smEl = document.getElementById('set_streamMode');
+  if (smEl) smEl.checked = Boolean(acc && acc.streamMode);
   deleteRoomBtn.style.display = acc && accounts.length > 1 ? 'inline-flex' : 'none';
   openModal(settingsModal);
 }
@@ -1393,6 +1394,7 @@ async function saveSettings() {
     command: document.getElementById('set_command').value.trim(),
     baseArgsText: document.getElementById('set_baseArgs').value.trim(),
     skipPermissions: document.getElementById('set_skipPerm').checked,
+    streamMode: Boolean(document.getElementById('set_streamMode') && document.getElementById('set_streamMode').checked),
   };
   try {
     if (editingRoomId) {
@@ -1821,7 +1823,7 @@ function renderUsageModalContent(acc, usage) {
         </div>
         <div class="usage-meta">
           <span>${escapeHtml(r.limit || '')}</span>
-          <span>${r.resetAt ? '리셋: ' + escapeHtml(r.resetAt) : ''}</span>
+          <span>${r.resetAt ? '↻ ' + escapeHtml(formatResetCountdown(r.resetAt)) : ''}</span>
         </div>
         ${pct != null ? `<div class="thin-bar"><div class="thin-bar-fill" style="width:${pct}%;background:${color};"></div></div>` : ''}
       </div>
@@ -2428,3 +2430,103 @@ setInterval(() => {
     if (started > 0) el.textContent = formatElapsedShort(now - started);
   });
 }, 1000);
+
+function formatResetCountdown(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^(\d+d\s*)?(\d+h\s*)?(\d+m\s*)?(\d+s)?$/i.test(s) && /\d/.test(s)) {
+    const d = Number((s.match(/(\d+)d/i) || [])[1] || 0);
+    const h = Number((s.match(/(\d+)h/i) || [])[1] || 0);
+    const m = Number((s.match(/(\d+)m/i) || [])[1] || 0);
+    const totalH = d * 24 + h;
+    const days = Math.floor(totalH / 24);
+    const hrs = totalH % 24;
+    const parts = [];
+    if (days > 0) parts.push(`${days}일`);
+    if (hrs > 0) parts.push(`${hrs}시간`);
+    if (m > 0 && days === 0) parts.push(`${m}분`);
+    return parts.length ? `${parts.join(' ')} 후 리셋` : `${s} 후 리셋`;
+  }
+  const parsed = Date.parse(s);
+  if (!Number.isNaN(parsed)) {
+    const diffMs = parsed - Date.now();
+    if (diffMs <= 0) return '곧 리셋';
+    const totalMin = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMin / 1440);
+    const hrs = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    const dt = new Date(parsed);
+    const clock = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    if (days > 0) return `${days}일 ${hrs}시간 후 (${clock})`;
+    if (hrs > 0) return `${hrs}시간 ${mins}분 후 (${clock})`;
+    return `${Math.max(1, mins)}분 후 (${clock})`;
+  }
+  return s.includes('리셋') ? s : `${s} 리셋`;
+}
+
+const broadcastBtn = document.getElementById('broadcastBtn');
+const broadcastModal = document.getElementById('broadcastModal');
+const closeBroadcastBtn = document.getElementById('closeBroadcastBtn');
+const bcList = document.getElementById('bcList');
+const bcPromptInput = document.getElementById('bcPromptInput');
+const bcSendBtn = document.getElementById('bcSendBtn');
+const bcSelectAllBtn = document.getElementById('bcSelectAllBtn');
+const bcClearAllBtn = document.getElementById('bcClearAllBtn');
+
+function renderBroadcastRooms() {
+  if (!bcList) return;
+  bcList.innerHTML = '';
+  for (const acc of accounts) {
+    const label = document.createElement('label');
+    label.className = 'bc-item';
+    label.innerHTML = `
+      <input type="checkbox" value="${escapeHtml(acc.id)}" checked />
+      <span class="dot" style="width:8px;height:8px;background:${escapeHtml(acc.color || '#0a84ff')};"></span>
+      <span class="bc-name">${escapeHtml(acc.name)}</span>
+      <span class="bc-state">${acc.busy ? '작업 중(대기열)' : '대기'}</span>
+    `;
+    bcList.appendChild(label);
+  }
+}
+
+if (broadcastBtn && broadcastModal) {
+  broadcastBtn.onclick = () => {
+    renderBroadcastRooms();
+    openModal(broadcastModal);
+  };
+}
+if (closeBroadcastBtn && broadcastModal) {
+  closeBroadcastBtn.onclick = () => closeModal(broadcastModal);
+}
+if (broadcastModal) {
+  broadcastModal.onclick = (e) => { if (e.target === broadcastModal) closeModal(broadcastModal); };
+}
+if (bcSelectAllBtn && bcList) {
+  bcSelectAllBtn.onclick = () => bcList.querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = true; });
+}
+if (bcClearAllBtn && bcList) {
+  bcClearAllBtn.onclick = () => bcList.querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
+}
+if (bcSendBtn && bcList && bcPromptInput) {
+  bcSendBtn.onclick = async () => {
+    const text = bcPromptInput.value.trim();
+    const accountIds = Array.from(bcList.querySelectorAll('input[type="checkbox"]:checked')).map((cb) => cb.value);
+    if (!accountIds.length) return showToast('방 선택 필요', '전송할 방을 1개 이상 선택해줘', 'error');
+    if (!text) return showToast('내용 입력 필요', '보낼 메시지를 입력해줘', 'error');
+    bcSendBtn.disabled = true;
+    try {
+      const res = await api('/api/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountIds, text }),
+      });
+      bcPromptInput.value = '';
+      closeModal(broadcastModal);
+      showToast('동시 전송 완료', `${res.count}개 방으로 보냈어`, 'info');
+    } catch (err) {
+      showToast('전송 실패', err.message, 'error');
+    } finally {
+      bcSendBtn.disabled = false;
+    }
+  };
+}

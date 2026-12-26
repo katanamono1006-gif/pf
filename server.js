@@ -23,6 +23,8 @@ const {
   findEmailInObject,
   detectAccountEmail,
 } = require('./lib/cli');
+const { createStreamManager } = require('./lib/stream-session');
+const streamManager = createStreamManager();
 
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -236,6 +238,7 @@ function buildStateSummary(config) {
         baseArgs: Array.isArray(acc.baseArgs) ? acc.baseArgs : [],
         cwd: acc.cwd || '',
         skipPermissions: acc.skipPermissions !== false,
+        streamMode: Boolean(acc.streamMode),
         usage: s.usage || null,
         busy: s.busy,
         startedAt: s.busy && s.startedAt ? s.startedAt : 0,
@@ -292,7 +295,8 @@ function fetchModelsForAccount(account) {
     const s = getSession(account);
     if (s.models && s.models.length > 1) return resolve(s.models);
 
-    const args = Array.isArray(account.baseArgs) ? [...account.baseArgs] : [];
+    const useStreamMode = Boolean(account.streamMode) && !forcePrintFallback;
+  const args = Array.isArray(account.baseArgs) ? [...account.baseArgs] : [];
     args.push('models');
     execFile(
       account.command || 'agy',
@@ -685,7 +689,51 @@ function runDemoReply(account, session, thread, text) {
   session.demoTimer = timer;
 }
 
-function runCliReply(account, session, thread, text) {
+function enqueueOrStartTurn(acc, s, t, text) {
+  const msgId = `${Date.now()}-user-${Math.random().toString(36).slice(2, 5)}`;
+  if (s.busy) {
+    if (!Array.isArray(s.queue)) s.queue = [];
+    const qItem = {
+      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      text,
+      msgId,
+      threadId: t.id,
+      time: nowTime(),
+    };
+    s.queue.push(qItem);
+    t.messages.push({
+      id: msgId,
+      role: 'user',
+      text,
+      queued: true,
+      meta: `대기 중 #${s.queue.length}`,
+      time: qItem.time,
+    });
+    saveSessionsSoon();
+    emitState();
+    emitMessages(acc.id);
+    return { queued: true, queueLength: s.queue.length, msgId };
+  }
+
+  t.messages.push({
+    id: msgId,
+    role: 'user',
+    text,
+    time: nowTime(),
+  });
+  saveSessionsSoon();
+  emitState();
+  emitMessages(acc.id);
+
+  if (acc.mode === 'cli') {
+    runCliReply(acc, s, t, text);
+  } else {
+    runDemoReply(acc, s, t, text);
+  }
+  return { queued: false, msgId };
+}
+
+function runCliReply(account, session, thread, text, forcePrintFallback = false) {
   session.busy = true;
   session.startedAt = Date.now();
   session.lastStatus = 'running';
@@ -730,14 +778,7 @@ function runCliReply(account, session, thread, text) {
   }
   args.push('--print', text);
 
-  const child = spawn(account.command || 'agy', args, {
-    cwd: account.cwd && fs.existsSync(account.cwd) ? account.cwd : __dirname,
-    shell: false,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  session.process = child;
+  let child = null;
   let stdoutBuffer = '';
   let stderrBuffer = '';
   let finishedByResult = false;
@@ -879,43 +920,13 @@ function runCliReply(account, session, thread, text) {
     }
   }
 
-  child.stdout.on('data', (chunk) => {
-    stdoutBuffer += chunk.toString('utf8');
-    const lines = stdoutBuffer.split(/\r?\n/);
-    stdoutBuffer = lines.pop() || '';
-    for (const line of lines) handleJsonLine(line);
-  });
-
-  child.stderr.on('data', (chunk) => {
-    stderrBuffer += chunk.toString('utf8');
-  });
-
-  child.on('error', (err) => {
-    if (session.process !== child) return;
-    botMsg.text = `실행 실패: ${err.message}\n(방 설정의 command를 확인해 주세요.)`;
-    botMsg.time = nowTime();
-    session.busy = false;
-    session.process = null;
-    session.lastStatus = 'error';
-    session.statusText = '오류';
-    saveSessionsSoon();
-    emitState();
-    emitMessages(account.id);
-    processNextQueue(account, session);
-  });
-
-  child.on('close', (code) => {
-    if (session.process !== child) {
-      botMsg.time = nowTime();
-      if (!botMsg.text.trim()) botMsg.text = '(중단됨)';
-      saveSessionsSoon();
-      return;
-    }
+  function finishTurn(code, errBuf) {
     if (stdoutBuffer.trim()) handleJsonLine(stdoutBuffer);
+    stdoutBuffer = '';
     botMsg.text = botMsg.text.trim();
     if (!botMsg.text) {
-      if (stderrBuffer.trim()) {
-        botMsg.text = stderrBuffer.trim();
+      if (errBuf && errBuf.trim()) {
+        botMsg.text = errBuf.trim();
       } else {
         botMsg.text = code === 0 ? '(빈 응답)' : `종료 코드: ${code}`;
       }
@@ -942,6 +953,88 @@ function runCliReply(account, session, thread, text) {
       status: session.lastStatus,
     });
     processNextQueue(account, session);
+  }
+
+  function handleSpawnError(err) {
+    if (child && session.process !== child) return;
+    botMsg.text = `실행 실패: ${err.message}\n(방 설정의 command를 확인해 주세요.)`;
+    botMsg.time = nowTime();
+    session.busy = false;
+    session.startedAt = 0;
+    session.process = null;
+    session.lastStatus = 'error';
+    session.statusText = '오류';
+    saveSessionsSoon();
+    emitState();
+    emitMessages(account.id);
+    processNextQueue(account, session);
+  }
+
+  if (useStreamMode) {
+    let streamTurnCompleted = false;
+    child = streamManager.sendTurn(account, session, thread, text, __dirname, {
+      onLine: (line) => {
+        handleJsonLine(line);
+        if (finishedByResult && !streamTurnCompleted) {
+          streamTurnCompleted = true;
+          streamManager.finishTurn(account.id);
+          finishTurn(0, stderrBuffer);
+        }
+      },
+      onStderr: (txt) => {
+        stderrBuffer += txt;
+      },
+      onError: () => {
+        if (streamTurnCompleted) return;
+        streamManager.stopWorker(account.id);
+        const idx = thread.messages.indexOf(botMsg);
+        if (idx >= 0) thread.messages.splice(idx, 1);
+        runCliReply(account, session, thread, text, true);
+      },
+      onClose: (code, errBuf) => {
+        if (streamTurnCompleted) return;
+        if (!finishedByResult && !botMsg.text.trim()) {
+          const idx = thread.messages.indexOf(botMsg);
+          if (idx >= 0) thread.messages.splice(idx, 1);
+          runCliReply(account, session, thread, text, true);
+          return;
+        }
+        finishTurn(code, errBuf || stderrBuffer);
+      },
+    });
+    session.process = child;
+    return;
+  }
+
+  child = spawn(account.command || 'agy', args, {
+    cwd: account.cwd && fs.existsSync(account.cwd) ? account.cwd : __dirname,
+    shell: false,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  session.process = child;
+
+  child.stdout.on('data', (chunk) => {
+    stdoutBuffer += chunk.toString('utf8');
+    const lines = stdoutBuffer.split(/\r?\n/);
+    stdoutBuffer = lines.pop() || '';
+    for (const line of lines) handleJsonLine(line);
+  });
+
+  child.stderr.on('data', (chunk) => {
+    stderrBuffer += chunk.toString('utf8');
+  });
+
+  child.on('error', handleSpawnError);
+
+  child.on('close', (code) => {
+    if (session.process !== child) {
+      botMsg.time = nowTime();
+      if (!botMsg.text.trim()) botMsg.text = '(중단됨)';
+      saveSessionsSoon();
+      return;
+    }
+    finishTurn(code, stderrBuffer);
   });
 }
 
@@ -1097,6 +1190,7 @@ const server = http.createServer(async (req, res) => {
           defaultModel: '',
           defaultEffort: '',
           skipPermissions: body.skipPermissions !== false,
+          streamMode: Boolean(body.streamMode),
         };
         currentConfig.accounts.push(newAcc);
         saveConfig(currentConfig);
@@ -1131,6 +1225,10 @@ const server = http.createServer(async (req, res) => {
         }
         if (typeof body.cwd === 'string') acc.cwd = body.cwd.trim();
         if (typeof body.skipPermissions === 'boolean') acc.skipPermissions = body.skipPermissions;
+        if (typeof body.streamMode === 'boolean') {
+          acc.streamMode = body.streamMode;
+          if (!acc.streamMode) streamManager.stopWorker(acc.id);
+        }
         saveConfig(currentConfig);
         const s = getSession(acc);
         s.usage = await fetchAccountUsage(acc);
@@ -1504,6 +1602,34 @@ const server = http.createServer(async (req, res) => {
       if (!acc) return sendJson(res, 404, { error: '방을 찾을 수 없습니다.' });
       const result = await runGitDiff(acc.cwd);
       return sendJson(res, 200, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/broadcast') {
+      try {
+        const body = await readBody(req);
+        const text = String(body.text || '').trim();
+        const ids = Array.isArray(body.accountIds) ? body.accountIds.map(String) : [];
+        if (!text) return sendJson(res, 400, { error: '보낼 내용을 입력해 주세요.' });
+        if (!ids.length) return sendJson(res, 400, { error: '전송할 방을 1개 이상 선택해 주세요.' });
+        const results = [];
+        for (const id of ids) {
+          const acc = currentConfig.accounts.find((a) => a.id === id);
+          if (!acc) continue;
+          const s = getSession(acc);
+          const t = getActiveThread(s);
+          if (!t.messages.some((m) => m.role === 'user')) {
+            t.title = text.slice(0, 28);
+          }
+          s.unread = 0;
+          t.updatedAt = nowTime();
+          const r = enqueueOrStartTurn(acc, s, t, text);
+          results.push({ id: acc.id, name: acc.name, queued: r.queued });
+        }
+        if (!results.length) return sendJson(res, 400, { error: '유효한 방이 없습니다.' });
+        return sendJson(res, 200, { ok: true, count: results.length, results });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
     }
 
     const sendMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/send$/);
